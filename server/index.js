@@ -338,34 +338,58 @@ app.patch("/api/parts/:id", requireRole("admin", "manager"), requireCompany, asy
     }
 });
 
-app.delete("/api/parts/:id", requireRole("admin"), async (req, res) => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)){
-            return res.status(400).json({
-                message: "Invalid part ID, please enter the correct ID"
+
+app.delete(
+    "/api/parts/:id",
+    requireRole("admin"),
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (!mongoose.isValidObjectId(req.params.id)) {
+                return res.status(400).json({
+                    message: "Invalid part ID"
+                });
+            }
+
+            const part = await Part.findOneAndUpdate(
+                {
+                    _id: req.params.id,
+                    companyId: req.user.companyId,
+                    active: true
+                },
+                {
+                    $set: { active: false }
+                },
+                {
+                    returnDocument: "after",
+                    runValidators: true
+                }
+            );
+
+            if (!part) {
+                return res.status(404).json({
+                    message: "Part not found"
+                });
+            }
+
+            return res.json({
+                message: "Part archived successfully"
+            });
+
+        } catch (err) {
+            console.error("Part archive error:", err.message);
+
+            return res.status(500).json({
+                message: "Error archiving part"
             });
         }
-
-        const part = await Part.findByIdAndDelete(req.params.id);
-
-        if (!part) {
-            return res.status(404).json({
-                message: "Part not found"
-            });
-        }
-
-        res.json({
-            message: "Part deleted successfully"
-        });
-    } catch (err) {
-        res.status(500).json({
-            message: "Error deleting part",
-            error: err.message
-        });
     }
-});
+);
 
-app.post("/api/inventory-transactions", async (req, res) => {
+
+
+app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
+
     try {
         if (
             !req.body.part ||
@@ -402,7 +426,11 @@ app.post("/api/inventory-transactions", async (req, res) => {
             });
         }
 
-        const part = await Part.findById(req.body.part);
+    const part = await Part.findOne({
+            _id: req.body.part,
+            companyId: req.user.companyId,
+            active: true
+        });
 
         if(!part){
             return res.status (404).json({
@@ -412,7 +440,10 @@ app.post("/api/inventory-transactions", async (req, res) => {
 
         let quantityChange = req.body.quantity;
 
-        const stockFilter = { part: req.body.part };
+        const stockFilter = {
+            part: req.body.part,
+            companyId: req.user.companyId
+        };
 
         if (req.body.type === "OUT") {
             stockFilter.quantityOnHand = {
@@ -425,12 +456,29 @@ app.post("/api/inventory-transactions", async (req, res) => {
         }
 
         const stockUpdate = {
-            $inc: { quantityOnHand: quantityChange }
+            $inc: {
+                quantityOnHand: quantityChange
+            },
+            $setOnInsert: {
+                part: part._id,
+                companyId: req.user.companyId
+            }
         };
 
-        const newTransaction = await mongoose.connection.transaction(
-            async (session) => {
+    const newTransaction = await mongoose.connection.transaction(
+        async (session) => {
 
+                const partInTransaction = await Part.findOne({
+                    _id: req.body.part,
+                    companyId: req.user.companyId,
+                    active: true
+                }).session(session);
+
+                if (!partInTransaction) {
+                    const error = new Error("Part not found");
+                    error.statusCode = 404;
+                    throw error;
+                }
                 const updatedBalance = await InventoryBalance.findOneAndUpdate(
                     stockFilter,
                     stockUpdate,
@@ -448,6 +496,7 @@ app.post("/api/inventory-transactions", async (req, res) => {
                 const [transaction] = await InventoryTransaction.create(
                     [{
                         part: req.body.part,
+                        companyId: req.user.companyId,
                         type: req.body.type,
                         quantity: req.body.quantity,
                         reason: req.body.reason,
@@ -470,28 +519,35 @@ app.post("/api/inventory-transactions", async (req, res) => {
 res.status(201).json(newTransaction);
 
     } catch (err) {
-        res.status(500).json({
+        if (err.statusCode === 404) {
+            return res.status(404).json({ message: "Part not found" });
+        }
+        return res.status(500).json({
             message: "Error creating inventory transaction",
             error: err.message
         });
     }
 });
 
-app.get("/api/inventory-transactions", async (req, res) => {
+app.get("/api/inventory-transactions", requireCompany, async (req, res) => {
     try {
-        const transactions = await InventoryTransaction.find();
+        const transactions = await InventoryTransaction.find({
+            companyId: req.user.companyId
+        });
 
-        res.json(transactions);
+        return res.json(transactions);
 
     } catch (err) {
-        res.status(500).json({
+        return res.status(500).json({
             message: "Error retrieving inventory transaction",
             error: err.message
         });
     }
 });
 
-app.get("/api/inventory-transactions/part/:partId", async (req, res) => {
+
+app.get("/api/inventory-transactions/part/:partId", requireCompany, async (req, res) => {
+
     try {
         const partId = req.params.partId;
 
@@ -501,21 +557,24 @@ app.get("/api/inventory-transactions/part/:partId", async (req, res) => {
             });
         }
 
+
         const transactionHistory = await InventoryTransaction.find({
-            part: partId
+            part: partId,
+            companyId: req.user.companyId
         });
 
         res.json(transactionHistory);
 
     } catch (err) {
-        res.status(500).json({
+        return res.status(500).json({
             message: "Error retrieving inventory transaction history",
             error: err.message
         });
     }
 });
 
-app.get("/api/inventory-transactions/:id", async (req, res) => {
+
+app.get("/api/inventory-transactions/:id", requireCompany, async (req, res) => {
     try {
         if(!mongoose.Types.ObjectId.isValid(req.params.id)){
             return res.status(400).json({
@@ -523,7 +582,10 @@ app.get("/api/inventory-transactions/:id", async (req, res) => {
             });
         }
 
-        const transaction = await InventoryTransaction.findById(req.params.id);
+        const transaction = await InventoryTransaction.findOne({
+            _id: req.params.id,
+            companyId: req.user.companyId
+        });
 
         if(!transaction){
             return res.status(404).json({
@@ -533,22 +595,25 @@ app.get("/api/inventory-transactions/:id", async (req, res) => {
 
         res.json(transaction);
 
-    } catch (err) {
-        res.status(500).json({
-            message: "Error retrieving inventory transaction",
-            error: err.message
-        });
-    }
+        } catch (err) {
+            return res.status(500).json({
+                message: "Error retrieving inventory transaction",
+                error: err.message
+            });
+        }
 });
 
-app.get("/api/inventory-balances", async(req, res) => {
-    try{
-        const balances = await InventoryBalance.find();
 
-        res.json(balances);
+app.get("/api/inventory-balances", requireCompany, async (req, res) => {
+    try {
+        const balances = await InventoryBalance.find({
+            companyId: req.user.companyId
+        });
+
+        return res.json(balances);
 
     } catch (err) {
-        res.status(500).json({
+        return res.status(500).json({
             message: "Error retrieving inventory balances",
             error: err.message
         });
@@ -556,7 +621,8 @@ app.get("/api/inventory-balances", async(req, res) => {
 });
 
 
-app.get("/api/inventory-balances/part/:partId", async (req, res) => {
+
+app.get("/api/inventory-balances/part/:partId", requireCompany, async (req, res) => {
     try {
         if (!mongoose.Types.ObjectId.isValid(req.params.partId)) {
             return res.status(400).json({
@@ -564,9 +630,12 @@ app.get("/api/inventory-balances/part/:partId", async (req, res) => {
             });
         }
 
+
         const balance = await InventoryBalance.findOne({
-            part: req.params.partId
+            part: req.params.partId,
+            companyId: req.user.companyId
         });
+
 
         if (!balance) {
             return res.status(404).json({
