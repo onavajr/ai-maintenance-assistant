@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 
 const supplierPartSchema = new mongoose.Schema({
+    companyId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Company",
+        default: null
+    },
+
     supplier: {
         type: mongoose.Schema.Types.ObjectId,
         ref: 'Supplier',

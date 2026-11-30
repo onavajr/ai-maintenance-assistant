@@ -666,384 +666,633 @@ app.post("/api/inventory-balances", (req, res) => {
     });
 });
 
-app.post("/api/suppliers", requireRole("admin", "manager"), async (req, res) => {
-    try {
-        if (!req.body.name) {
-            return res.status(400).json({
-                message: "Supplier name is required"
-            });
-        }
-
-        const suppliers = await Supplier.create({
-            name: req.body.name,
-            contactName: req.body.contactName,
-            email: req.body.email,
-            phone: req.body.phone,
-            website: req.body.website,
-        });
-
-        res.status(201).json(suppliers);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error creating supplier",
-            error: err.message
-        });
-    }
-});
-
-app.get("/api/suppliers", async (req, res) => {
-    try {
-        const suppliers = await Supplier.find();
-
-        res.status(200).json(suppliers);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error retrieving suppliers",
-            error: err.message
-        });
-    }
-});
-
-app.get("/api/suppliers/:id", async (req, res) => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
-            return res.status(400).json({
-                message: "Invalid supplier ID"
-            });
-        }
-
-        const supplier = await Supplier.findById(req.params.id);
-
-        if (!supplier) {
-            return res.status(404).json({
-                message: "Supplier not found"
-            });
-        }
-
-        res.json(supplier);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error retrieving supplier",
-            error: err.message
-        });
-    }
-
-});
-
-app.patch("/api/suppliers/:id", requireRole("admin", "manager"), async (req, res) => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)){
-            return res.status(400).json({
-                message: "Invalid supplier ID"
-            });
-        }
-
-        const supplier = await Supplier.findByIdAndUpdate(
-            req.params.id,
-            req.body,
-            { returnDocument: "after" }
-        );
-
-        if (!supplier) {
-            return res.status(404).json({
-                message: "Supplier not found"
-            });
-        }
-
-        res.json(supplier);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error updating supplier",
-            error: err.message
-        });
-    }
-});
-
-app.delete("/api/suppliers/:id", requireRole("admin"), async (req, res) => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)){
-            return res.status(400).json({
-                message: "Invalid supplier ID"
-            });
-        }
-
-        const supplier = await Supplier.findByIdAndDelete(req.params.id);
-
-        if (!supplier) {
-            return res.status(404).json({
-                message: "Supplier not found"
-            });
-        }
-
-        res.json({
-            message: "Supplier deleted successfully"
-        });
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error deleting supplier",
-            error: err.message
-        });
-    }
-});
-
-app.post("/api/supplier-parts", requireRole("admin", "manager"), async (req, res) => {
-    try {
-        if (
-            !req.body.supplier ||
-            !req.body.part ||
-            req.body.price === undefined ||
-            req.body.leadTimeDays === undefined
-        ){
-            return res.status(400).json({
-                message: "Required supplier part information is missing"
-            });
-        }
-
-        if(!mongoose.Types.ObjectId.isValid(req.body.supplier) ||
-        !mongoose.Types.ObjectId.isValid(req.body.part)
-    ) {
-        return res.status(400).json({
-            message: "Invalid supplier or part ID"
-        });
-    }
-        const supplier = await Supplier.findById(req.body.supplier);
-
-        if (!supplier) {
-            return res.status(404).json({
-                message: "Supplier not found"
-            });
-        }
-
-        const part = await Part.findById(req.body.part);
-
-        if (!part) {
-            return res.status(404).json({
-                message: "Part not found"
-            });
-        }
-
-        const newSupplierPart = await SupplierPart.create({
-            supplier: req.body.supplier,
-            part: req.body.part,
-            supplierPartNumber: req.body.supplierPartNumber,
-            price: req.body.price,
-            leadTimeDays: req.body.leadTimeDays,
-            preferred: req.body.preferred,
-            active: req.body.active
-        });
-
-        res.status(201).json(newSupplierPart);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error creating supplier part",
-            error: err.message
-        });
-    }
-});
-
-app.get("/api/supplier-parts", async (req, res) => {
-    try {
-        const supplierParts = await SupplierPart.find()
-        .populate("supplier")
-        .populate("part");
-
-        res.json(supplierParts);
-    } catch (err) {
-        res.status(500).json({
-            message: "Error retrieving supplier parts",
-            error: err.message
-        });
-    }
-});
-
-app.get("/api/supplier-parts/:id", async (req, res) => {
-    try {
-        if (!mongoose.Types.ObjectId.isValid(req.params.id)){
-            return res.status(400).json({
-                message: "Invalid supplier part ID"
-            });
-        }
-
-        const supplierPart = await SupplierPart.findById(req.params.id)
-        .populate("supplier")
-        .populate("part");
-
-        if (!supplierPart) {
-            return res.status(404).json({
-                message: "Supplier part not found"
-            });
-        }
-
-        return res.json(supplierPart);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error retrieving supplier part",
-            error: err.message
-        });
-    }
-});
-
-app.patch("/api/supplier-parts/:id", requireRole("admin", "manager"), async (req, res) => {
-    try {
-        if(!mongoose.Types.ObjectId.isValid(req.params.id)){
-            return res.status(400).json({
-                message: "Invalid supplier part ID"
-            });
-        }
-
-        if (
-            req.body.price !== undefined &&
-            (
-                typeof req.body.price !== "number" ||
-                !Number.isFinite(req.body.price) ||
-                req.body.price < 0
-            )
-        ) {
-            return res.status(400).json({
-                message: "Supplier price must be a non-negative number"
-            });
-        }
-
-        if (
-            req.body.leadTimeDays !== undefined &&
-            (
-                !Number.isInteger(req.body.leadTimeDays) ||
-                req.body.leadTimeDays < 0
-            )
-        ) {
-            return res.status(400).json(
-            {message: "Lead time must be a non-negative whole number"}
-            );
-        }
-
-        if(
-            req.body.preferred !== undefined &&
-            typeof req.body.preferred !== "boolean"
-        ){
-            return res.status(400).json({
-                message: "Preferred must be true or false"
-            });
-        }
-
-         if(
-            req.body.active !== undefined &&
-            typeof req.body.active !== "boolean"
-        ){
-            return res.status(400).json({
-                message: "Active must be true or false"
-            });
-        }
-
-        const updates = {};
-
-        if (req.body.price !== undefined) {
-            updates.price = req.body.price;
-        }
-
-        if (req.body.leadTimeDays !== undefined) {
-            updates.leadTimeDays = req.body.leadTimeDays;
-        }
-
-        if (req.body.preferred !== undefined) {
-            updates.preferred = req.body.preferred;
-        }
-
-        if (req.body.active !== undefined) {
-            updates.active = req.body.active;
-        }
-
-        if (Object.keys(updates).length === 0) {
-            return res.status(400).json({
-                message: "No valid fields provided for update"
-            });
-        }
-
-        const supplierPart = await mongoose.connection.transaction(
-            async (session) => {
-
-            const existingSupplierPart = await SupplierPart.findById(
-                req.params.id
-            ).session(session);
-
-            if (!existingSupplierPart) {
-                return null;
+app.post(
+    "/api/suppliers",
+    requireRole("admin", "manager"),
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (
+                typeof req.body?.name !== "string" ||
+                !req.body.name.trim()
+            ) {
+                return res.status(400).json({
+                    message: "Supplier name is required"
+                });
             }
 
-            const priceChanged =
-                req.body.price !== undefined &&
-                req.body.price !== existingSupplierPart.price;
+            const supplier = await Supplier.create({
+                companyId: req.user.companyId,
+                name: req.body.name.trim(),
+                contactName: req.body.contactName,
+                email: req.body.email,
+                phone: req.body.phone,
+                website: req.body.website
+            });
 
-            const updatedSupplierPart = await SupplierPart.findByIdAndUpdate(
-                req.params.id,
-                updates,
-                { returnDocument: "after", runValidators: true, session }
-            );
+            return res.status(201).json(supplier);
 
-            if (!updatedSupplierPart) {
-                return null;
+        } catch (err) {
+            console.error("Supplier creation error:", err.message);
+
+            return res.status(500).json({
+                message: "Error creating supplier"
+            });
+        }
+    }
+);
+
+app.get("/api/suppliers", requireCompany, async (req, res) => {
+    try {
+        const suppliers = await Supplier.find({
+            companyId: req.user.companyId
+        });
+
+        return res.status(200).json(suppliers);
+
+    } catch (err) {
+        console.error("Supplier listing error:", err.message);
+
+        return res.status(500).json({
+            message: "Error retrieving suppliers"
+        });
+    }
+});
+
+app.get("/api/suppliers/:id", requireCompany, async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({
+                message: "Invalid supplier ID"
+            });
+        }
+
+        const supplier = await Supplier.findOne({
+            _id: req.params.id,
+            companyId: req.user.companyId
+        });
+
+        if (!supplier) {
+            return res.status(404).json({
+                message: "Supplier not found"
+            });
+        }
+
+        return res.json(supplier);
+
+    } catch (err) {
+        console.error("Supplier lookup error:", err.message);
+
+        return res.status(500).json({
+            message: "Error retrieving supplier"
+        });
+    }
+});
+
+app.patch(
+    "/api/suppliers/:id",
+    requireRole("admin", "manager"),
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (!mongoose.isValidObjectId(req.params.id)) {
+                return res.status(400).json({
+                    message: "Invalid supplier ID"
+                });
             }
 
-            if (priceChanged) {
-                const historyData = {
-                    supplierPart: existingSupplierPart._id,
-                    oldPrice: existingSupplierPart.price,
-                    newPrice: req.body.price
-                };
+            const body = req.body || {};
 
-                await SupplierPriceHistory.create(
-                    [historyData],
-                    { session }
+            if (
+                Object.prototype.hasOwnProperty.call(body, "companyId") ||
+                Object.prototype.hasOwnProperty.call(body, "active")
+            ) {
+                return res.status(400).json({
+                    message: "Supplier ownership and archive status cannot be changed here"
+                });
+            }
+
+            const allowedFields = [
+                "name",
+                "contactName",
+                "email",
+                "phone",
+                "website"
+            ];
+
+            const updates = {};
+
+            for (const field of allowedFields) {
+                if (!Object.prototype.hasOwnProperty.call(body, field)) {
+                    continue;
+                }
+
+                const value = body[field];
+
+                if (
+                    typeof value !== "string" &&
+                    !(value === null && field !== "name")
+                ) {
+                    return res.status(400).json({
+                        message: "Invalid supplier field: " + field
+                    });
+                }
+
+                if (field === "name" && !value.trim()) {
+                    return res.status(400).json({
+                        message: "Supplier name cannot be empty"
+                    });
+                }
+
+                updates[field] =
+                    typeof value === "string" ? value.trim() : null;
+            }
+
+            if (Object.keys(updates).length === 0) {
+                return res.status(400).json({
+                    message: "No valid fields provided for update"
+                });
+            }
+
+            const supplier = await Supplier.findOneAndUpdate(
+                {
+                    _id: req.params.id,
+                    companyId: req.user.companyId,
+                    active: true
+                },
+                { $set: updates },
+                {
+                    returnDocument: "after",
+                    runValidators: true
+                }
+            );
+
+            if (!supplier) {
+                return res.status(404).json({
+                    message: "Supplier not found"
+                });
+            }
+
+            return res.json(supplier);
+
+        } catch (err) {
+            console.error("Supplier update error:", err.message);
+
+            return res.status(500).json({
+                message: "Error updating supplier"
+            });
+        }
+    }
+);
+
+app.delete(
+    "/api/suppliers/:id",
+    requireRole("admin"),
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (!mongoose.isValidObjectId(req.params.id)) {
+                return res.status(400).json({
+                    message: "Invalid supplier ID"
+                });
+            }
+
+            const supplier = await Supplier.findOneAndUpdate(
+                {
+                    _id: req.params.id,
+                    companyId: req.user.companyId,
+                    active: true
+                },
+                { $set: { active: false } },
+                {
+                    returnDocument: "after",
+                    runValidators: true
+                }
+            );
+
+            if (!supplier) {
+                return res.status(404).json({
+                    message: "Supplier not found"
+                });
+            }
+
+            return res.json({
+                message: "Supplier archived successfully"
+            });
+
+        } catch (err) {
+            console.error("Supplier archive error:", err.message);
+
+            return res.status(500).json({
+                message: "Error archiving supplier"
+            });
+        }
+    }
+);
+
+app.post(
+    "/api/supplier-parts",
+    requireRole("admin", "manager"),
+    requireCompany,
+    async (req, res) => {
+        try {
+            const body = req.body || {};
+
+            if (
+                !body.supplier ||
+                !body.part ||
+                body.price === undefined ||
+                body.leadTimeDays === undefined
+            ) {
+                return res.status(400).json({
+                    message: "Required supplier part information is missing"
+                });
+            }
+
+            if (
+                !mongoose.isValidObjectId(body.supplier) ||
+                !mongoose.isValidObjectId(body.part)
+            ) {
+                return res.status(400).json({
+                    message: "Invalid supplier or part ID"
+                });
+            }
+
+            if (
+                typeof body.price !== "number" ||
+                !Number.isFinite(body.price) ||
+                body.price < 0
+            ) {
+                return res.status(400).json({
+                    message: "Invalid supplier price"
+                });
+            }
+
+            if (
+                !Number.isInteger(body.leadTimeDays) ||
+                body.leadTimeDays < 0
+            ) {
+                return res.status(400).json({
+                    message: "Invalid supplier lead time"
+                });
+            }
+
+            if (
+                (body.preferred !== undefined &&
+                    typeof body.preferred !== "boolean") ||
+                (body.active !== undefined &&
+                    typeof body.active !== "boolean") ||
+                (body.supplierPartNumber !== undefined &&
+                    typeof body.supplierPartNumber !== "string")
+            ) {
+                return res.status(400).json({
+                    message: "Invalid supplier part information"
+                });
+            }
+
+            const supplier = await Supplier.findOne({
+                _id: body.supplier,
+                companyId: req.user.companyId,
+                active: true
+            });
+
+            if (!supplier) {
+                return res.status(404).json({
+                    message: "Supplier not found"
+                });
+            }
+
+            const part = await Part.findOne({
+                _id: body.part,
+                companyId: req.user.companyId,
+                active: true
+            });
+
+            if (!part) {
+                return res.status(404).json({
+                    message: "Part not found"
+                });
+            }
+
+            const supplierPart = await SupplierPart.create({
+                companyId: req.user.companyId,
+                supplier: supplier._id,
+                part: part._id,
+                supplierPartNumber: body.supplierPartNumber,
+                price: body.price,
+                leadTimeDays: body.leadTimeDays,
+                preferred: body.preferred,
+                active: body.active
+            });
+
+            return res.status(201).json(supplierPart);
+
+        } catch (err) {
+            console.error("Supplier-Part creation error:", err.message);
+
+            return res.status(500).json({
+                message: "Error creating supplier part"
+            });
+        }
+    }
+);
+
+app.get(
+    "/api/supplier-parts",
+    requireCompany,
+    async (req, res) => {
+        try {
+            const companyId = req.user.companyId;
+
+            const records = await SupplierPart.find({
+                companyId
+            })
+                .populate({
+                    path: "supplier",
+                    match: { companyId }
+                })
+                .populate({
+                    path: "part",
+                    match: { companyId }
+                });
+
+            // Do not expose records with mismatched references.
+            const supplierParts = records.filter(
+                record => record.supplier && record.part
+            );
+
+            return res.json(supplierParts);
+
+        } catch (err) {
+            console.error("Supplier-Part listing error:", err.message);
+
+            return res.status(500).json({
+                message: "Error retrieving supplier parts"
+            });
+        }
+    }
+);
+
+app.get(
+    "/api/supplier-parts/:id",
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (!mongoose.isValidObjectId(req.params.id)) {
+                return res.status(400).json({
+                    message: "Invalid supplier part ID"
+                });
+            }
+
+            const companyId = req.user.companyId;
+
+            const supplierPart = await SupplierPart.findOne({
+                _id: req.params.id,
+                companyId
+            })
+                .populate({
+                    path: "supplier",
+                    match: { companyId }
+                })
+                .populate({
+                    path: "part",
+                    match: { companyId }
+                });
+
+            if (
+                !supplierPart ||
+                !supplierPart.supplier ||
+                !supplierPart.part
+            ) {
+                return res.status(404).json({
+                    message: "Supplier part not found"
+                });
+            }
+
+            return res.json(supplierPart);
+
+        } catch (err) {
+            console.error("Supplier-Part lookup error:", err.message);
+
+            return res.status(500).json({
+                message: "Error retrieving supplier part"
+            });
+        }
+    }
+);
+
+app.patch(
+    "/api/supplier-parts/:id",
+    requireRole("admin", "manager"),
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (!mongoose.isValidObjectId(req.params.id)) {
+                return res.status(400).json({
+                    message: "Invalid supplier part ID"
+                });
+            }
+
+            const body = req.body || {};
+
+            for (const field of ["companyId", "supplier", "part"]) {
+                if (
+                    Object.prototype.hasOwnProperty.call(body, field)
+                ) {
+                    return res.status(400).json({
+                        message: "Supplier part ownership cannot be changed"
+                    });
+                }
+            }
+
+            const updates = {};
+
+            if (body.price !== undefined) {
+                if (
+                    typeof body.price !== "number" ||
+                    !Number.isFinite(body.price) ||
+                    body.price < 0
+                ) {
+                    return res.status(400).json({
+                        message: "Invalid supplier price"
+                    });
+                }
+
+                updates.price = body.price;
+            }
+
+            if (body.leadTimeDays !== undefined) {
+                if (
+                    !Number.isInteger(body.leadTimeDays) ||
+                    body.leadTimeDays < 0
+                ) {
+                    return res.status(400).json({
+                        message: "Invalid supplier lead time"
+                    });
+                }
+
+                updates.leadTimeDays = body.leadTimeDays;
+            }
+
+            for (const field of ["preferred", "active"]) {
+                if (body[field] !== undefined) {
+                    if (typeof body[field] !== "boolean") {
+                        return res.status(400).json({
+                            message: "Invalid field: " + field
+                        });
+                    }
+
+                    updates[field] = body[field];
+                }
+            }
+
+            if (!Object.keys(updates).length) {
+                return res.status(400).json({
+                    message: "No valid fields provided for update"
+                });
+            }
+
+            const companyId = req.user.companyId;
+
+            const supplierPart =
+                await mongoose.connection.transaction(
+                    async session => {
+                        const existing = await SupplierPart.findOne({
+                            _id: req.params.id,
+                            companyId
+                        }).session(session);
+
+                        if (!existing) {
+                            return null;
+                        }
+
+                        // Verify both linked records belong
+                        // to the same company.
+                        const supplier = await Supplier.findOne({
+                            _id: existing.supplier,
+                            companyId
+                        }).session(session);
+
+                        if (!supplier) {
+                            return null;
+                        }
+
+                        const part = await Part.findOne({
+                            _id: existing.part,
+                            companyId
+                        }).session(session);
+
+                        if (!part) {
+                            return null;
+                        }
+
+                        const priceChanged =
+                            updates.price !== undefined &&
+                            updates.price !== existing.price;
+
+                        const updated = await SupplierPart.findOneAndUpdate(
+                            {
+                                _id: existing._id,
+                                companyId
+                            },
+                            { $set: updates },
+                            {
+                                returnDocument: "after",
+                                runValidators: true,
+                                session
+                            }
+                        );
+
+                        if (!updated) {
+                            return null;
+                        }
+
+                        if (priceChanged) {
+                            await SupplierPriceHistory.create(
+                                [{
+                                    companyId,
+                                    supplierPart: existing._id,
+                                    oldPrice: existing.price,
+                                    newPrice: updates.price
+                                }],
+                                { session }
+                            );
+                        }
+
+                        return updated;
+                    }
                 );
+
+            if (!supplierPart) {
+                return res.status(404).json({
+                    message: "Supplier part not found"
+                });
             }
 
-            return updatedSupplierPart;
-        }
-    );
+            return res.json(supplierPart);
 
-    if (!supplierPart) {
-        return res.status(404).json({
-            message: "Supplier part not found"
-        });
-    }
+        } catch (err) {
+            console.error("Supplier-Part update error:", err.message);
 
-    res.json(supplierPart);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error updating supplier part",
-            error: err.message
-        });
-    }
-});
-
-app.get("/api/supplier-parts/:id/price-history", async(req, res) =>{
-    try {
-        if(!mongoose.Types.ObjectId.isValid(req.params.id)){
-            return res.status(400).json({
-                message: "Invalid supplier part ID"
+            return res.status(500).json({
+                message: "Error updating supplier part"
             });
         }
-
-        const history = await SupplierPriceHistory.find({
-            supplierPart: req.params.id
-        }).sort({ createdAt: -1 });
-
-        res.json(history);
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error retrieving supplier price history",
-            error: err.message
-        });
     }
-});
+);
+
+app.get(
+    "/api/supplier-parts/:id/price-history",
+    requireCompany,
+    async (req, res) => {
+        try {
+            if (!mongoose.isValidObjectId(req.params.id)) {
+                return res.status(400).json({
+                    message: "Invalid supplier part ID"
+                });
+            }
+
+            const companyId = req.user.companyId;
+
+            const supplierPart = await SupplierPart.findOne({
+                _id: req.params.id,
+                companyId
+            })
+                .populate({
+                    path: "supplier",
+                    match: { companyId }
+                })
+                .populate({
+                    path: "part",
+                    match: { companyId }
+                });
+
+            if (
+                !supplierPart ||
+                !supplierPart.supplier ||
+                !supplierPart.part
+            ) {
+                return res.status(404).json({
+                    message: "Supplier part not found"
+                });
+            }
+
+            const history = await SupplierPriceHistory.find({
+                supplierPart: req.params.id,
+                companyId
+            }).sort({ createdAt: -1 });
+
+            return res.json(history);
+
+        } catch (err) {
+            console.error("Supplier price history error:", err.message);
+
+            return res.status(500).json({
+                message: "Error retrieving supplier price history"
+            });
+        }
+    }
+);
 
 if (require.main === module) {
     mongoose.connect(process.env.MONGO_URI)

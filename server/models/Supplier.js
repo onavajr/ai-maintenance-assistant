@@ -1,6 +1,12 @@
 const mongoose = require('mongoose');
 
 const supplierSchema = new mongoose.Schema({
+    companyId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "Company",
+        default: null
+    },
+
     name:{
         type: String,
         required: true
