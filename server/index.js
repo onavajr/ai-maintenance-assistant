@@ -1168,10 +1168,15 @@ app.patch(
 
                         // Verify both linked records belong
                         // to the same company.
-                        const supplier = await Supplier.findOne({
-                            _id: existing.supplier,
-                            companyId
-                        }).session(session);
+                        const supplier = await Supplier.findOneAndUpdate(
+                            {
+                                _id: existing.supplier,
+                                companyId,
+                                active: true
+                            },
+                            { $inc: { supplierRevision: 1 } },
+                            { returnDocument: "after", session }
+                        );
 
                         if (!supplier) {
                             return null;
@@ -1179,7 +1184,8 @@ app.patch(
 
                         const part = await Part.findOne({
                             _id: existing.part,
-                            companyId
+                            companyId,
+                            active: true
                         }).session(session);
 
                         if (!part) {

@@ -28,6 +28,12 @@ const supplierSchema = new mongoose.Schema({
         type: String
     },
 
+    supplierRevision: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
     active: {
         type: Boolean,
         default: true

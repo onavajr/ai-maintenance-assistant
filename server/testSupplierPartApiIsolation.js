@@ -365,13 +365,154 @@ async function run() {
         console.log("PASS: Cross-company price history blocked");
 
         // Archiving a Supplier must not erase linked records.
-        const archive = await request(
-            "DELETE",
-            `/api/suppliers/${ids.supplierA}`,
-            tokenA
+
+        // CONCURRENCY TEST: Supplier archive wins.
+        //
+        // Execution order:
+        // 1. A price update starts.
+        // 2. Pause it just before its Supplier write guard.
+        // 3. Archive the Supplier.
+        // 4. Resume the price update.
+        // 5. Verify no price change was saved.
+
+        const originalSupplierUpdate =
+            Supplier.findOneAndUpdate;
+
+        let notifyGuardReached;
+        let releaseGuard;
+        let intercepted = false;
+
+        const guardReached = new Promise(resolve => {
+            notifyGuardReached = resolve;
+        });
+
+        const resumeGuard = new Promise(resolve => {
+            releaseGuard = resolve;
+        });
+
+        Supplier.findOneAndUpdate = function (
+            filter,
+            update,
+            options
+        ) {
+            const isPriceUpdateGuard =
+                String(filter?._id) ===
+                    String(ids.supplierA) &&
+                update?.$inc?.supplierRevision === 1;
+
+            if (isPriceUpdateGuard && !intercepted) {
+                intercepted = true;
+                notifyGuardReached();
+
+                return resumeGuard.then(() =>
+                    originalSupplierUpdate.call(
+                        this,
+                        filter,
+                        update,
+                        options
+                    )
+                );
+            }
+
+            return originalSupplierUpdate.call(
+                this,
+                filter,
+                update,
+                options
+            );
+        };
+
+        let archive;
+        let pendingPriceUpdate;
+        let timeoutId;
+
+        try {
+            // Start the price update without awaiting it.
+            pendingPriceUpdate = request(
+                "PATCH",
+                `/api/supplier-parts/${linkA}`,
+                tokenA,
+                { price: 50 }
+            );
+
+            // Confirm it reached the paused write guard.
+            await Promise.race([
+                guardReached,
+                new Promise((_, reject) => {
+                    timeoutId = setTimeout(() => {
+                        reject(new Error(
+                            "Price update did not reach Supplier guard"
+                        ));
+                    }, 10000);
+                })
+            ]);
+
+            console.log(
+                "PASS: Price update paused at Supplier guard"
+            );
+
+            // Archive the Supplier while the update is paused.
+            archive = await request(
+                "DELETE",
+                `/api/suppliers/${ids.supplierA}`,
+                tokenA
+            );
+
+            assert.equal(archive.status, 200);
+
+            console.log(
+                "PASS: Supplier archived before price update"
+            );
+
+        } finally {
+            clearTimeout(timeoutId);
+
+            // Always release the paused operation.
+            releaseGuard();
+
+            // Restore the original Mongoose method.
+            Supplier.findOneAndUpdate =
+                originalSupplierUpdate;
+        }
+
+        // The price update now resumes after archiving.
+        const blockedPriceUpdate = await pendingPriceUpdate;
+
+        assert.equal(blockedPriceUpdate.status, 404);
+
+        const supplierAfterRace = await Supplier.findById(
+            ids.supplierA
         );
 
-        assert.equal(archive.status, 200);
+        assert.ok(supplierAfterRace);
+        assert.equal(supplierAfterRace.active, false);
+
+        const linkAfterRace = await SupplierPart.findById(
+            linkA
+        );
+
+        assert.ok(linkAfterRace);
+        assert.equal(linkAfterRace.price, 25);
+
+        const historyAfterRace =
+            await SupplierPriceHistory.countDocuments({
+                supplierPart: linkA
+            });
+
+        assert.equal(historyAfterRace, 1);
+
+        console.log(
+            "PASS: Price update rejected after Supplier archive"
+        );
+
+        console.log(
+            "PASS: No extra price history created"
+        );
+
+        console.log(
+            "PASS: Supplier archive-first concurrency test"
+        );
+
 
         const preservedLink = await SupplierPart.findById(linkA);
         assert.ok(preservedLink);
@@ -393,6 +534,87 @@ async function run() {
 
         console.log("PASS: Company B price remains unchanged");
         console.log("PASS: All Supplier-Part isolation tests");
+
+
+        // An archived supplier must reject price updates.
+        const archivedSupplierUpdate = await request(
+            "PATCH",
+            `/api/supplier-parts/${linkA}`,
+            tokenA,
+            { price: 50 }
+        );
+
+        assert.equal(archivedSupplierUpdate.status, 404);
+
+        const unchangedLinkA = await SupplierPart.findById(
+            linkA
+        );
+
+        assert.ok(unchangedLinkA);
+        assert.equal(unchangedLinkA.price, 25);
+
+        console.log(
+            "PASS: Archived Supplier price update blocked"
+        );
+
+        // Historical prices must remain accessible.
+        const historyAfterArchive = await request(
+            "GET",
+            `/api/supplier-parts/${linkA}/price-history`,
+            tokenA
+        );
+
+        assert.equal(historyAfterArchive.status, 200);
+        assert.equal(historyAfterArchive.body.length, 1);
+        assert.equal(historyAfterArchive.body[0].oldPrice, 20);
+        assert.equal(historyAfterArchive.body[0].newPrice, 25);
+
+        console.log(
+            "PASS: Archived Supplier price history preserved"
+        );
+
+        // Archive Company B's temporary Part.
+        await Part.updateOne(
+            {
+                _id: ids.partB,
+                companyId: companyB._id
+            },
+            {
+                $set: { active: false }
+            }
+        );
+
+        // An archived Part must also reject price updates.
+        const archivedPartUpdate = await request(
+            "PATCH",
+            `/api/supplier-parts/${linkB}`,
+            tokenB,
+            { price: 40 }
+        );
+
+        assert.equal(archivedPartUpdate.status, 404);
+
+        const unchangedLinkB = await SupplierPart.findById(
+            linkB
+        );
+
+        assert.ok(unchangedLinkB);
+        assert.equal(unchangedLinkB.price, 30);
+
+        const historyCountB =
+            await SupplierPriceHistory.countDocuments({
+                supplierPart: linkB
+            });
+
+        assert.equal(historyCountB, 0);
+
+        console.log(
+            "PASS: Archived Part price update blocked"
+        );
+        console.log(
+            "PASS: Failed updates created no price history"
+        );
+
 
     } finally {
         try {
