@@ -57,6 +57,12 @@ const partSchema = new mongoose.Schema({
         default: 0
     },
 
+    inventoryRevision: {
+        type: Number,
+        default: 0,
+        min: 0
+    },
+
     active: {
         type: Boolean,
         default: true

@@ -297,7 +297,7 @@ app.patch("/api/parts/:id", requireRole("admin", "manager"), requireCompany, asy
             "partNumber", "name", "manufacturer",
             "category", "description", "unitOfMeasure",
             "minimumStock", "reorderPoint",
-            "lastPurchasePrice", "averageCost", "active"
+            "lastPurchasePrice", "averageCost"
         ];
 
         const updates = {};
@@ -468,11 +468,15 @@ app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
     const newTransaction = await mongoose.connection.transaction(
         async (session) => {
 
-                const partInTransaction = await Part.findOne({
-                    _id: req.body.part,
-                    companyId: req.user.companyId,
-                    active: true
-                }).session(session);
+                const partInTransaction = await Part.findOneAndUpdate(
+                    {
+                        _id: req.body.part,
+                        companyId: req.user.companyId,
+                        active: true
+                    },
+                    { $inc: { inventoryRevision: 1 } },
+                    { returnDocument: "after", session }
+                );
 
                 if (!partInTransaction) {
                     const error = new Error("Part not found");
