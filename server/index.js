@@ -950,40 +950,76 @@ app.post(
                 });
             }
 
-            const supplier = await Supplier.findOne({
-                _id: body.supplier,
-                companyId: req.user.companyId,
-                active: true
-            });
+            let supplierPart;
 
-            if (!supplier) {
-                return res.status(404).json({
-                    message: "Supplier not found"
-                });
+            try {
+                supplierPart = await mongoose.connection.transaction(
+                    async session => {
+                        const supplier = await Supplier.findOneAndUpdate(
+                            {
+                                _id: body.supplier,
+                                companyId: req.user.companyId,
+                                active: true
+                            },
+                            { $inc: { supplierRevision: 1 } },
+                            {
+                                returnDocument: "after",
+                                session
+                            }
+                        );
+
+                        if (!supplier) {
+                            const error = new Error("Supplier not found");
+                            error.statusCode = 404;
+                            throw error;
+                        }
+
+                        const part = await Part.findOneAndUpdate(
+                            {
+                                _id: body.part,
+                                companyId: req.user.companyId,
+                                active: true
+                            },
+                            { $inc: { inventoryRevision: 1 } },
+                            {
+                                returnDocument: "after",
+                                session
+                            }
+                        );
+
+                        if (!part) {
+                            const error = new Error("Part not found");
+                            error.statusCode = 404;
+                            throw error;
+                        }
+
+                        const [created] = await SupplierPart.create(
+                            [{
+                                companyId: req.user.companyId,
+                                supplier: supplier._id,
+                                part: part._id,
+                                supplierPartNumber: body.supplierPartNumber,
+                                price: body.price,
+                                leadTimeDays: body.leadTimeDays,
+                                preferred: body.preferred,
+                                active: body.active
+                            }],
+                            { session }
+                        );
+
+                        return created;
+                    }
+                );
+
+            } catch (error) {
+                if (error.statusCode === 404) {
+                    return res.status(404).json({
+                        message: error.message
+                    });
+                }
+
+                throw error;
             }
-
-            const part = await Part.findOne({
-                _id: body.part,
-                companyId: req.user.companyId,
-                active: true
-            });
-
-            if (!part) {
-                return res.status(404).json({
-                    message: "Part not found"
-                });
-            }
-
-            const supplierPart = await SupplierPart.create({
-                companyId: req.user.companyId,
-                supplier: supplier._id,
-                part: part._id,
-                supplierPartNumber: body.supplierPartNumber,
-                price: body.price,
-                leadTimeDays: body.leadTimeDays,
-                preferred: body.preferred,
-                active: body.active
-            });
 
             return res.status(201).json(supplierPart);
 
