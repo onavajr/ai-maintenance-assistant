@@ -13,6 +13,7 @@ const authRoutes = require("./routes/authRoutes");
 const requireAuth = require("./middleware/requireAuth");
 const requireRole = require("./middleware/requireRole");
 const requireCompany = require("./middleware/requireCompany");
+const workOrderRoutes = require("./routes/workOrderRoutes");
 
 
 const app = express();
@@ -20,6 +21,7 @@ const app = express();
 app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth);
+app.use("/api/work-orders", workOrderRoutes);
 
 app.get('/', (req, res) => {
     res.send("AI assistance backend running");
