@@ -333,4 +333,62 @@ router.patch("/:id", async (req, res) => {
     }
 });
 
+
+/**
+ * GET MACHINE MAINTENANCE HISTORY
+ *
+ * Returns work orders for one machine
+ * belonging to the authenticated company.
+ */
+router.get("/machine/:machineId", async (req, res) => {
+    try {
+        const companyId = req.user.companyId;
+        const machineId = req.params.machineId;
+
+        // Validate the supplied machine ID.
+        if (!mongoose.isValidObjectId(machineId)) {
+            return res.status(400).json({
+                message: "Invalid machine ID"
+            });
+        }
+
+        // Verify that the machine belongs to this company.
+        const machine = await Machine.findOne({
+            _id: machineId,
+            companyId
+        });
+
+        if (!machine) {
+            return res.status(404).json({
+                message: "Machine not found"
+            });
+        }
+
+        // Retrieve only this company's work orders
+        // for the verified machine.
+        const history = await WorkOrder.find({
+            companyId,
+            machine: machine._id
+        })
+            .sort({ createdAt: -1 })
+            .populate({
+                path: "assignedTo",
+                select: "name role",
+                match: { companyId }
+            });
+
+        return res.status(200).json(history);
+
+    } catch (error) {
+        console.error(
+            "Machine maintenance history error:",
+            error.message
+        );
+
+        return res.status(500).json({
+            message: "Error retrieving maintenance history"
+        });
+    }
+});
+
 module.exports = router;

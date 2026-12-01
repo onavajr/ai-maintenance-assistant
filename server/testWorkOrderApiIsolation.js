@@ -464,6 +464,127 @@ async function run() {
 
         console.log("PASS: Assigned technician can update repair");
 
+// MACHINE MAINTENANCE HISTORY TESTS
+
+        const historyPathA =
+            "/api/work-orders/machine/" + ids.machineA;
+
+        const historyA = await request(
+            "GET", historyPathA, ids.techA
+        );
+
+        assert.equal(historyA.status, 200);
+        assert.ok(Array.isArray(historyA.body));
+
+        const repairedOrder = historyA.body.find(
+            item => item._id === orderA.body._id
+        );
+
+        assert.ok(repairedOrder);
+        assert.equal(repairedOrder.status, "completed");
+        assert.ok(repairedOrder.completedAt);
+        assert.equal(
+            repairedOrder.resolution,
+            "Replaced damaged bearing and verified operation"
+        );
+
+        assert.ok(
+            !historyA.body.some(
+                item => item._id === orderB.body._id
+            )
+        );
+
+        console.log("PASS: Machine maintenance history isolated");
+        console.log("PASS: Completed repair history retrieved");
+
+        // Verify assigned employee details.
+        const assignedHistory = historyA.body.find(
+            item => item._id === validAssignment.body._id
+        );
+
+        assert.ok(assignedHistory);
+        assert.ok(assignedHistory.assignedTo);
+        assert.equal(
+            assignedHistory.assignedTo.name,
+            "Work Order Technician A"
+        );
+        assert.equal(
+            assignedHistory.assignedTo.role,
+            "technician"
+        );
+        assert.equal(
+            assignedHistory.assignedTo.email,
+            undefined
+        );
+
+        console.log("PASS: Assigned employee details limited");
+
+        // Company B cannot access Company A's machine.
+        const foreignHistory = await request(
+            "GET", historyPathA, ids.techB
+        );
+
+        assert.equal(foreignHistory.status, 404);
+        console.log("PASS: Cross-company machine history blocked");
+
+        // Invalid IDs must be rejected.
+        const invalidHistory = await request(
+            "GET",
+            "/api/work-orders/machine/not-valid",
+            ids.techA
+        );
+
+        assert.equal(invalidHistory.status, 400);
+        console.log("PASS: Invalid machine ID rejected");
+
+        // A valid machine with no orders returns an empty list.
+        const emptyMachineId = new mongoose.Types.ObjectId();
+
+        try {
+            await Machine.create({
+                _id: emptyMachineId,
+                name: "Empty History Test " + tag,
+                companyId: companyA._id
+            });
+
+            const emptyHistory = await request(
+                "GET",
+                "/api/work-orders/machine/" + emptyMachineId,
+                ids.techA
+            );
+
+            assert.equal(emptyHistory.status, 200);
+            assert.deepEqual(emptyHistory.body, []);
+
+            console.log("PASS: Machine without work orders returns []");
+        } finally {
+            await Machine.deleteOne({
+                _id: emptyMachineId,
+                companyId: companyA._id
+            });
+        }
+
+        // Company B can read its own machine's history.
+        const historyB = await request(
+            "GET",
+            "/api/work-orders/machine/" + ids.machineB,
+            ids.techB
+        );
+
+        assert.equal(historyB.status, 200);
+        assert.ok(
+            historyB.body.some(
+                item => item._id === orderB.body._id
+            )
+        );
+        assert.ok(
+            !historyB.body.some(
+                item => item._id === orderA.body._id
+            )
+        );
+
+        console.log("PASS: Company B sees only its machine history");
+
         console.log("PASS: All Work Order API isolation tests");
 
     } finally {
