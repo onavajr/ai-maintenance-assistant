@@ -169,4 +169,168 @@ router.get("/:id", async (req, res) => {
     }
 });
 
+
+
+/**
+ * UPDATE WORK ORDER STATUS
+ *
+ * Admins and managers can manage company work orders.
+ * Technicians can update work orders assigned to them,
+ * or their own work orders while still unassigned.
+ */
+router.patch("/:id", async (req, res) => {
+    try {
+        if (!mongoose.isValidObjectId(req.params.id)) {
+            return res.status(400).json({
+                message: "Invalid work order ID"
+            });
+        }
+
+        const body = req.body;
+
+        if (
+            !body ||
+            typeof body !== "object" ||
+            Array.isArray(body)
+        ) {
+            return res.status(400).json({
+                message: "Invalid update information"
+            });
+        }
+
+        // Prevent changes to ownership and other protected fields.
+        const allowedFields = ["status", "resolution"];
+
+        if (
+            Object.keys(body).some(
+                field => !allowedFields.includes(field)
+            )
+        ) {
+            return res.status(400).json({
+                message: "Unsupported work order update field"
+            });
+        }
+
+        const nextStatus = body.status;
+
+        if (
+            !["in_progress", "on_hold", "completed"]
+                .includes(nextStatus)
+        ) {
+            return res.status(400).json({
+                message: "Invalid work order status"
+            });
+        }
+
+        // Resolution notes are required when completing a job.
+        if (nextStatus === "completed") {
+            if (
+                typeof body.resolution !== "string" ||
+                !body.resolution.trim()
+            ) {
+                return res.status(400).json({
+                    message: "Resolution is required for completion"
+                });
+            }
+        } else if (body.resolution !== undefined) {
+            return res.status(400).json({
+                message: "Resolution can only be set on completion"
+            });
+        }
+
+        const companyId = req.user.companyId;
+
+        const existing = await WorkOrder.findOne({
+            _id: req.params.id,
+            companyId
+        });
+
+        if (!existing) {
+            return res.status(404).json({
+                message: "Work order not found"
+            });
+        }
+
+        const isManager = ["admin", "manager"].includes(
+            req.user.role
+        );
+
+        const isAssignedTechnician =
+            existing.assignedTo &&
+            String(existing.assignedTo) === String(req.user.id);
+
+        const isUnassignedCreator =
+            !existing.assignedTo &&
+            String(existing.createdBy) === String(req.user.id);
+
+        if (
+            !isManager &&
+            !isAssignedTechnician &&
+            !isUnassignedCreator
+        ) {
+            return res.status(403).json({
+                message: "Not authorized to update this work order"
+            });
+        }
+
+        // Completed work orders are historical records.
+        if (existing.status === "completed") {
+            return res.status(409).json({
+                message: "Completed work orders cannot be changed"
+            });
+        }
+
+        const transitions = {
+            open: ["in_progress", "on_hold", "completed"],
+            in_progress: ["on_hold", "completed"],
+            on_hold: ["in_progress", "completed"]
+        };
+
+        if (!transitions[existing.status]?.includes(nextStatus)) {
+            return res.status(409).json({
+                message: "Invalid work order status transition"
+            });
+        }
+
+        const updates = {
+            status: nextStatus
+        };
+
+        if (nextStatus === "completed") {
+            updates.resolution = body.resolution.trim();
+            updates.completedAt = new Date();
+        }
+
+        // Conditional update prevents two requests based on
+        // the same old status from both succeeding.
+        const updated = await WorkOrder.findOneAndUpdate(
+            {
+                _id: existing._id,
+                companyId,
+                status: existing.status
+            },
+            { $set: updates },
+            {
+                returnDocument: "after",
+                runValidators: true
+            }
+        );
+
+        if (!updated) {
+            return res.status(409).json({
+                message: "Work order changed. Refresh and retry"
+            });
+        }
+
+        return res.json(updated);
+
+    } catch (error) {
+        console.error("Work order update error:", error.message);
+
+        return res.status(500).json({
+            message: "Error updating work order"
+        });
+    }
+});
+
 module.exports = router;

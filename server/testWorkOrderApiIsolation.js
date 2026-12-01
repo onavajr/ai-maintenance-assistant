@@ -279,6 +279,191 @@ async function run() {
         assert.equal(noLogin.status, 401);
 
         console.log("PASS: Unauthenticated access blocked");
+// PHASE 2: Work Order status and completion tests.
+
+        const orderAPath =
+            "/api/work-orders/" + orderA.body._id;
+
+        // Company B cannot change Company A's order.
+        const foreignStatusUpdate = await request(
+            "PATCH",
+            orderAPath,
+            ids.techB,
+            { status: "in_progress" }
+        );
+
+        assert.equal(foreignStatusUpdate.status, 404);
+        console.log("PASS: Cross-company status update blocked");
+
+        // Ownership and other protected fields cannot change.
+        const ownershipUpdate = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            {
+                status: "in_progress",
+                companyId: String(companyB._id)
+            }
+        );
+
+        assert.equal(ownershipUpdate.status, 400);
+        console.log("PASS: Work Order ownership update rejected");
+
+        // An unassigned order created by a manager belongs
+        // to that manager, not to an unrelated technician.
+        const managerOrder = await request(
+            "POST",
+            "/api/work-orders",
+            ids.managerA,
+            {
+                machine: String(ids.machineA),
+                title: "Manager inspection order",
+                description: "Inspect equipment condition"
+            }
+        );
+
+        assert.equal(managerOrder.status, 201);
+
+        const unauthorizedStatusUpdate = await request(
+            "PATCH",
+            "/api/work-orders/" + managerOrder.body._id,
+            ids.techA,
+            { status: "in_progress" }
+        );
+
+        assert.equal(unauthorizedStatusUpdate.status, 403);
+        console.log("PASS: Unauthorized technician update blocked");
+
+        // The creator may start their unassigned work order.
+        const started = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            { status: "in_progress" }
+        );
+
+        assert.equal(started.status, 200);
+        assert.equal(started.body.status, "in_progress");
+        assert.equal(started.body.completedAt, null);
+        console.log("PASS: Technician started repair");
+
+        // A repair may be placed on hold.
+        const onHold = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            { status: "on_hold" }
+        );
+
+        assert.equal(onHold.status, 200);
+        assert.equal(onHold.body.status, "on_hold");
+        console.log("PASS: Repair placed on hold");
+
+        // Resume work after the hold.
+        const resumed = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            { status: "in_progress" }
+        );
+
+        assert.equal(resumed.status, 200);
+        assert.equal(resumed.body.status, "in_progress");
+        console.log("PASS: Repair resumed");
+
+        // The same status cannot be submitted as a transition.
+        const repeatStatus = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            { status: "in_progress" }
+        );
+
+        assert.equal(repeatStatus.status, 409);
+        console.log("PASS: Invalid status transition rejected");
+
+        // Completing without repair notes must fail.
+        const incompleteResolution = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            { status: "completed" }
+        );
+
+        assert.equal(incompleteResolution.status, 400);
+        console.log("PASS: Missing resolution rejected");
+
+        // Complete the maintenance task.
+        const completed = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            {
+                status: "completed",
+                resolution:
+                    "Replaced damaged bearing and verified operation"
+            }
+        );
+
+        assert.equal(completed.status, 200);
+        assert.equal(completed.body.status, "completed");
+
+        assert.equal(
+            completed.body.resolution,
+            "Replaced damaged bearing and verified operation"
+        );
+
+        assert.ok(completed.body.completedAt);
+
+        assert.ok(
+            Number.isFinite(
+                Date.parse(completed.body.completedAt)
+            )
+        );
+
+        console.log("PASS: Work Order completed with resolution");
+        console.log("PASS: Work Order completion timestamp recorded");
+
+        // Completed work orders must retain their history.
+        const completedAgain = await request(
+            "PATCH",
+            orderAPath,
+            ids.techA,
+            {
+                status: "completed",
+                resolution: "Attempted second completion"
+            }
+        );
+
+        assert.equal(completedAgain.status, 409);
+
+        const savedOrder = await WorkOrder.findById(
+            orderA.body._id
+        );
+
+        assert.ok(savedOrder);
+        assert.equal(savedOrder.status, "completed");
+
+        assert.equal(
+            savedOrder.resolution,
+            "Replaced damaged bearing and verified operation"
+        );
+
+        console.log("PASS: Completed Work Order protected");
+
+        // An assigned technician can work on a manager's order.
+        const assignedUpdate = await request(
+            "PATCH",
+            "/api/work-orders/" + validAssignment.body._id,
+            ids.techA,
+            { status: "in_progress" }
+        );
+
+        assert.equal(assignedUpdate.status, 200);
+        assert.equal(assignedUpdate.body.status, "in_progress");
+
+        console.log("PASS: Assigned technician can update repair");
+
         console.log("PASS: All Work Order API isolation tests");
 
     } finally {
