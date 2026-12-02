@@ -1,0 +1,101 @@
+
+/* Maintenance Assistant - Global Theme */
+
+:root {
+  font-family: Inter, Arial, sans-serif;
+  font-synthesis: none;
+
+  /* Default light theme */
+  color-scheme: light;
+
+  --page-bg: #eef2f7;
+  --surface-bg: #ffffff;
+  --input-bg: #ffffff;
+
+  --text-primary: #1e293b;
+  --text-secondary: #64748b;
+
+  --border-color: #cbd5e1;
+  --accent-color: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #dbeafe;
+  --accent-text: #1d4ed8;
+
+  --error-color: #b91c1c;
+  --card-shadow: 0 12px 40px rgba(15, 23, 42, 0.1);
+}
+
+/* User explicitly selects Dark */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+
+  --page-bg: #0f172a;
+  --surface-bg: #1e293b;
+  --input-bg: #0f172a;
+
+  --text-primary: #f1f5f9;
+  --text-secondary: #cbd5e1;
+
+  --border-color: #475569;
+  --accent-color: #2563eb;
+  --accent-hover: #1d4ed8;
+  --accent-soft: #1e3a5f;
+  --accent-text: #bfdbfe;
+
+  --error-color: #fca5a5;
+  --card-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+}
+
+/* System setting: automatically follow device */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+
+    --page-bg: #0f172a;
+    --surface-bg: #1e293b;
+    --input-bg: #0f172a;
+
+    --text-primary: #f1f5f9;
+    --text-secondary: #cbd5e1;
+
+    --border-color: #475569;
+    --accent-color: #2563eb;
+    --accent-hover: #1d4ed8;
+    --accent-soft: #1e3a5f;
+    --accent-text: #bfdbfe;
+
+    --error-color: #fca5a5;
+    --card-shadow: 0 12px 40px rgba(0, 0, 0, 0.3);
+  }
+}
+
+/* Shared application styles */
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: var(--page-bg);
+  color: var(--text-primary);
+}
+
+#root {
+  width: 100%;
+  min-height: 100vh;
+}
+
+button,
+input,
+select {
+  font: inherit;
+}
+
+button:focus-visible,
+input:focus-visible,
+select:focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
