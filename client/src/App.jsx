@@ -1,6 +1,8 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import Analytics from './Analytics'
+import Navigation from './Navigation'
+import './Navigation.css'
 import './Login.css'
 import './Dashboard.css'
 
@@ -54,6 +56,15 @@ const statusNames = {
   completed: 'Completed',
 }
 
+const navigationSections = [
+  { id: 'dashboard', label: 'Dashboard', icon: '▦', description: "Overview of your company's maintenance activity" },
+  { id: 'machines', label: 'Machines', icon: '⚙', description: 'Registered equipment' },
+  { id: 'workOrders', label: 'Work Orders', icon: '☷', description: 'Maintenance jobs and their statuses' },
+  { id: 'inventory', label: 'Inventory', icon: '▤', description: 'Spare parts management' },
+  { id: 'analytics', label: 'Analytics', icon: '▥', description: 'Daily, weekly, monthly, and yearly trends' },
+  { id: 'assistant', label: 'AI Assistant', icon: '✦', description: 'Troubleshooting assistance' },
+]
+
 // Authenticated dashboard
 function Dashboard({
   token,
@@ -67,6 +78,7 @@ function Dashboard({
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [refreshKey, setRefreshKey] = useState(0)
+  const [activePage, setActivePage] = useState('dashboard')
 
   useEffect(() => {
     const controller = new AbortController()
@@ -141,6 +153,7 @@ function Dashboard({
   const machineNames = Object.fromEntries(
     machines.map((machine) => [String(machine._id), machine.name])
   )
+  const page = navigationSections.find((item) => item.id === activePage) || navigationSections[0]
 
   return (
     <div className="dashboard-layout">
@@ -171,12 +184,13 @@ function Dashboard({
           </button>
         </div>
       </header>
-
-      <main className="dashboard-content">
+      <div className="app-shell">
+        <Navigation sections={navigationSections} activePage={activePage} onSelect={setActivePage} />
+        <main className="dashboard-content">
         <div className="dashboard-heading">
           <div>
-            <h2>Dashboard</h2>
-            <p>Overview of your company's maintenance activity</p>
+            <h2>{page.label}</h2>
+            <p>{page.description}</p>
           </div>
 
           <button
@@ -205,8 +219,9 @@ function Dashboard({
           </p>
         ) : (
           <>
-            <section
-              className="dashboard-stats"
+            {activePage === 'dashboard' && (
+              <>
+            <section className="dashboard-stats"
               aria-label="Maintenance statistics"
             >
               <article className="dashboard-stat">
@@ -241,7 +256,6 @@ function Dashboard({
             </section>
 
             <Analytics machines={machines} workOrders={workOrders} />
-
             <div className="dashboard-panels">
               <section className="dashboard-panel">
                 <h3>Machines</h3>
@@ -311,9 +325,80 @@ function Dashboard({
                 )}
               </section>
             </div>
+              </>
+            )}
+            {activePage === 'analytics' && (
+              <Analytics machines={machines} workOrders={workOrders} />
+            )}
+            {activePage === 'machines' && (
+              <section className="app-view-card">
+                <h3>Registered Machines ({machines.length})</h3>
+                {machines.length === 0 ? (
+                  <p className="dashboard-empty">No machines registered yet.</p>
+                ) : (
+                  <ul className="dashboard-list">
+                    {machines.map((machine) => (
+                      <li key={machine._id}>
+                        <span className="dashboard-machine-icon" aria-hidden="true">⚙</span>
+                        <span>{machine.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+            )}
+            {activePage === 'workOrders' && (
+              <section className="app-view-card">
+                <h3>Work Orders ({workOrders.length})</h3>
+                {workOrders.length === 0 ? (
+                  <p className="dashboard-empty">No work orders created yet.</p>
+                ) : (
+                  <ul className="dashboard-list work-order-list">
+                    {workOrders.map((order) => {
+                      const machineId = typeof order.machine === 'string'
+                        ? order.machine
+                        : order.machine?._id
+                      return (
+                        <li key={order._id}>
+                          <div className="app-list-main">
+                            <strong>{order.title}</strong>
+                            <span className="app-list-detail">
+                              {machineNames[machineId] || 'Machine unavailable'}
+                              {' • '}{formatDate(order.createdAt)}
+                            </span>
+                          </div>
+                          <span className={`dashboard-status app-list-status status-${order.status}`}>
+                            {statusNames[order.status] || order.status}
+                          </span>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+            )}
+            {activePage === 'inventory' && (
+              <section className="app-view-card">
+                <h3>Inventory</h3>
+                <p className="dashboard-empty">
+                  Inventory interface is not built yet. Existing inventory
+                  backend records are unchanged.
+                </p>
+              </section>
+            )}
+            {activePage === 'assistant' && (
+              <section className="app-view-card">
+                <h3>AI Assistant</h3>
+                <p className="dashboard-empty">
+                  The troubleshooting chat interface is not built yet.
+                  We will connect and test it in a later milestone.
+                </p>
+              </section>
+            )}
           </>
         )}
-      </main>
+        </main>
+      </div>
     </div>
   )
 }
