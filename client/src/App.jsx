@@ -3,6 +3,8 @@ import { useCallback, useEffect, useState } from 'react'
 import Analytics from './Analytics'
 import Navigation from './Navigation'
 import './Navigation.css'
+import MachineManagement from './MachineManagement'
+import './MachineManagement.css'
 import './Login.css'
 import './Dashboard.css'
 
@@ -331,21 +333,12 @@ function Dashboard({
               <Analytics machines={machines} workOrders={workOrders} />
             )}
             {activePage === 'machines' && (
-              <section className="app-view-card">
-                <h3>Registered Machines ({machines.length})</h3>
-                {machines.length === 0 ? (
-                  <p className="dashboard-empty">No machines registered yet.</p>
-                ) : (
-                  <ul className="dashboard-list">
-                    {machines.map((machine) => (
-                      <li key={machine._id}>
-                        <span className="dashboard-machine-icon" aria-hidden="true">⚙</span>
-                        <span>{machine.name}</span>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-              </section>
+              <MachineManagement
+                token={token}
+                machines={machines}
+                onDataChanged={() => setRefreshKey((value) => value + 1)}
+                onSessionExpired={onSessionExpired}
+              />
             )}
             {activePage === 'workOrders' && (
               <section className="app-view-card">

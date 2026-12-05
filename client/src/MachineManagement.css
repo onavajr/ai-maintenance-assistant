@@ -1,0 +1,50 @@
+/* Machine Management uses the shared light/dark theme variables. */
+.machine-management { display: grid; gap: 20px; }
+.machine-section { min-width: 0; }
+.machine-section h3 { margin: 0 0 8px; }
+.machine-section p { color: var(--text-secondary); font-size: 13px; }
+.machine-section-head { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+.machine-search, .machine-add-form label, .machine-inline-edit label {
+  display: grid; gap: 7px; color: var(--text-secondary); font-size: 13px; font-weight: 600;
+}
+.machine-search { width: min(100%, 280px); }
+.machine-management input {
+  width: 100%; min-width: 0; padding: 11px 12px;
+  border: 1px solid var(--border-color); border-radius: 9px;
+  background: var(--input-bg); color: var(--text-primary);
+}
+.machine-list, .machine-history { padding: 0; margin: 18px 0 0; list-style: none; }
+.machine-row { display: flex; align-items: center; gap: 12px; padding: 14px 0; border-top: 1px solid var(--border-color); }
+.machine-name { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.machine-actions { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+.machine-management button {
+  padding: 9px 13px; border: 1px solid var(--border-color); border-radius: 8px;
+  background: var(--surface-bg); color: var(--text-primary); cursor: pointer;
+}
+.machine-management button:hover { background: var(--accent-soft); color: var(--accent-text); }
+.machine-management button:disabled { opacity: .55; cursor: wait; }
+.machine-management button[aria-pressed="true"] { border-color: var(--accent-color); background: var(--accent-soft); }
+.machine-inline-edit { display: flex; gap: 8px; align-items: end; flex-wrap: wrap; width: 100%; }
+.machine-inline-edit label { flex: 1; min-width: 180px; }
+.machine-add-form { display: flex; gap: 12px; align-items: end; flex-wrap: wrap; }
+.machine-add-form label { flex: 1; min-width: 210px; }
+.machine-error { color: var(--error-color) !important; font-weight: 600; }
+.machine-history li {
+  display: flex; justify-content: space-between; align-items: start;
+  gap: 18px; padding: 14px 0; border-top: 1px solid var(--border-color);
+}
+.machine-history li div { min-width: 0; overflow-wrap: anywhere; }
+.machine-history p { margin: 6px 0 0; }
+.machine-status {
+  flex: 0 0 auto; border-radius: 20px; padding: 5px 9px;
+  background: var(--accent-soft); color: var(--accent-text);
+  font-size: 11px; font-weight: 700;
+}
+.machine-status-completed { background: #dcfce7; color: #166534; }
+.machine-status-open { background: #fee2e2; color: #991b1b; }
+.machine-status-on_hold { background: #fef3c7; color: #92400e; }
+@media (max-width: 650px) {
+  .machine-row { align-items: start; flex-wrap: wrap; }
+  .machine-actions { width: 100%; margin-left: 44px; }
+  .machine-history li { flex-wrap: wrap; }
+}
