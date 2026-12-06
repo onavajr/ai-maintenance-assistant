@@ -1,0 +1,21 @@
+/* Uses the existing application theme variables; no third-party UI dependencies. */
+.equipment-groups { min-width: 0; }
+.equipment-group-list { display: flex; flex-direction: column; gap: 7px; margin: 18px 0; max-height: 320px; overflow-y: auto; }
+.equipment-group-list button { width: 100%; text-align: left; display: flex; align-items: center; gap: 7px; overflow-wrap: anywhere; }
+.equipment-group-kind { color: var(--text-secondary); font-size: 11px; }
+.equipment-group-form { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; margin-top: 24px; }
+.equipment-group-form h4 { flex-basis: 100%; margin: 0; }
+.equipment-group-form label, .machine-area-picker { display: grid; gap: 7px; color: var(--text-secondary); font-size: 13px; font-weight: 600; }
+.equipment-group-form label { flex: 1 1 160px; }
+.equipment-group-form select, .machine-area-picker select {
+  width: 100%; min-width: 0; padding: 11px 12px;
+  border: 1px solid var(--border-color); border-radius: 9px;
+  background: var(--input-bg); color: var(--text-primary);
+}
+.machine-area-picker { width: min(100%, 220px); flex: 1 1 165px; }
+.machine-area-picker select:disabled { opacity: .7; }
+.equipment-group-success { color: var(--accent-text) !important; font-weight: 600; }
+@media (max-width: 650px) {
+  .equipment-group-list { grid-template-columns: 1fr; }
+  .machine-area-picker { width: 100%; }
+}

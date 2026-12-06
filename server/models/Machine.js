@@ -10,6 +10,13 @@ const machineSchema = new mongoose.Schema({
         type: mongoose.Schema.Types.ObjectId,
         ref: "Company",
         default: null
+    },
+
+    // Optional equipment area. Legacy machines remain unassigned.
+    groupId: {
+        type: mongoose.Schema.Types.ObjectId,
+        ref: "EquipmentGroup",
+        default: null
     }
 });
 

@@ -1,4 +1,6 @@
 import { useEffect, useState } from 'react'
+import EquipmentGroups from './EquipmentGroups'
+import { flattenEquipmentGroups, machineBelongsToGroup } from './equipmentGroupUtils'
 
 const statusLabel = {
   open: 'Open',
@@ -31,23 +33,89 @@ export default function MachineManagement({
   const [historyError, setHistoryError] = useState('')
   const [saving, setSaving] = useState(false)
   const [formError, setFormError] = useState('')
+  const [groups, setGroups] = useState([])
+  const [canManageGroups, setCanManageGroups] = useState(false)
+  const [groupRefresh, setGroupRefresh] = useState(0)
+  const [selectedGroup, setSelectedGroup] = useState('all')
+  const [groupError, setGroupError] = useState('')
+  const [assignmentError, setAssignmentError] = useState('')
+  const [assigningId, setAssigningId] = useState(null)
+  const groupLookup = Object.fromEntries(groups.map((group) => [String(group._id), group]))
+  const flatGroups = flattenEquipmentGroups(groups)
 
   const visibleMachines = [...machines]
     .filter((machine) =>
-      machine.name.toLowerCase().includes(search.trim().toLowerCase())
+      machine.name.toLowerCase().includes(search.trim().toLowerCase()) &&
+      (selectedGroup === 'all' ||
+        (selectedGroup === 'unassigned' && !machine.groupId) ||
+        machineBelongsToGroup(machine.groupId, selectedGroup, groupLookup))
     )
     .sort((a, b) => a.name.localeCompare(b.name))
 
   const selectedMachine = machines.find((machine) => machine._id === selectedId)
 
-  async function writeMachine(path, method, name) {
+  useEffect(() => {
+    const controller = new AbortController()
+    async function loadGroups() {
+      try {
+        const response = await fetch('/api/equipment-groups', {
+          headers: { Authorization: `Bearer ${token}` },
+          signal: controller.signal,
+        })
+        const data = await response.json().catch(() => null)
+        if (response.status === 401) {
+          if (!controller.signal.aborted) onSessionExpired()
+          return
+        }
+        if (!response.ok) throw new Error(data?.message || 'Unable to load equipment areas. Restart Express if you just installed the backend upgrade.')
+        if (!Array.isArray(data?.groups)) throw new Error('Unexpected equipment areas response')
+        if (!controller.signal.aborted) {
+          setGroups(data.groups)
+          setCanManageGroups(data.canManage === true)
+          setGroupError('')
+        }
+      } catch (err) {
+        if (!controller.signal.aborted) setGroupError(err.message || 'Unable to load equipment areas')
+      }
+    }
+    loadGroups()
+    return () => controller.abort()
+  }, [token, groupRefresh, onSessionExpired])
+
+  async function assignMachine(machine, nextGroupId) {
+    setAssigningId(machine._id)
+    setAssignmentError('')
+    try {
+      const response = await fetch(`/api/machines/${encodeURIComponent(machine._id)}/group`, {
+        method: 'PATCH',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({ groupId: nextGroupId || null }),
+      })
+      const data = await response.json().catch(() => ({}))
+      if (response.status === 401) {
+        onSessionExpired()
+        return
+      }
+      if (!response.ok) throw new Error(data.message || 'Unable to assign machine')
+      onDataChanged()
+    } catch (err) {
+      setAssignmentError(err.message || 'Unable to assign machine')
+    } finally {
+      setAssigningId(null)
+    }
+  }
+
+  async function writeMachine(path, method, name, groupId) {
     const response = await fetch(path, {
       method,
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify({ name }),
+      body: JSON.stringify({ name, ...(groupId !== undefined ? { groupId } : {}) }),
     })
 
     const data = await response.json().catch(() => ({}))
@@ -81,7 +149,8 @@ export default function MachineManagement({
 
     setSaving(true)
     try {
-      await writeMachine('/api/machines', 'POST', name)
+      await writeMachine('/api/machines', 'POST', name,
+        !['all', 'unassigned'].includes(selectedGroup) ? selectedGroup : undefined)
       setNewName('')
       onDataChanged()
     } catch (error) {
@@ -174,6 +243,17 @@ export default function MachineManagement({
 
   return (
     <div className="machine-management">
+      <EquipmentGroups
+        token={token}
+        groups={groups}
+        machines={machines}
+        canManage={canManageGroups}
+        selectedGroup={selectedGroup}
+        onSelect={setSelectedGroup}
+        onAreasChanged={() => setGroupRefresh((value) => value + 1)}
+        onSessionExpired={onSessionExpired}
+      />
+      {groupError && <p className="machine-error" role="alert">{groupError}</p>}
       <section className="app-view-card machine-section">
         <div className="machine-section-head">
           <div>
@@ -191,6 +271,7 @@ export default function MachineManagement({
           </label>
         </div>
 
+        {assignmentError && <p className="machine-error" role="alert">{assignmentError}</p>}
         {visibleMachines.length === 0 ? (
           <p className="dashboard-empty">
             {machines.length === 0 ? 'No machines registered yet.' : 'No matching machines.'}
@@ -223,6 +304,28 @@ export default function MachineManagement({
                   <>
                     <span className="dashboard-machine-icon" aria-hidden="true">⚙</span>
                     <strong className="machine-name">{machine.name}</strong>
+                     {canManageGroups ? (
+                       <label className="machine-area-picker">
+                         Area
+                         <select
+                           aria-label={`Area for ${machine.name}`}
+                           value={machine.groupId || ''}
+                           disabled={assigningId !== null}
+                           onChange={(event) => assignMachine(machine, event.target.value)}
+                         >
+                           <option value="">Unassigned</option>
+                           {flatGroups.map(({ group, depth }) => (
+                             <option key={group._id} value={group._id}>
+                               {('— ').repeat(Math.min(depth, 12))}{group.name}
+                             </option>
+                           ))}
+                         </select>
+                       </label>
+                     ) : (
+                       <span className="equipment-group-kind">
+                         {groupLookup[String(machine.groupId)]?.name || 'Unassigned'}
+                       </span>
+                     )}
                     <div className="machine-actions">
                       <button type="button" onClick={() => startEditing(machine)}>
                         Rename
@@ -247,7 +350,8 @@ export default function MachineManagement({
 
       <section className="app-view-card machine-section">
         <h3>Add Machine</h3>
-        <p>Available to company administrators and managers. Permissions are enforced by the server.</p>
+        <p>Available to company administrators and managers. Permissions are enforced by the server.
+          When filtering by an area above, new machines are created in that area.</p>
         <form className="machine-add-form" onSubmit={handleAdd}>
           <label>
             Machine name

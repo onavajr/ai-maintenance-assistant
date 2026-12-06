@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const Machine = require('./models/Machine');
+const EquipmentGroup = require('./models/EquipmentGroup');
 const getAIResponse = require('./services/aiService');
 const Part = require('./models/Part');
 const InventoryTransaction = require('./models/InventoryTransaction');
@@ -14,6 +15,7 @@ const requireAuth = require("./middleware/requireAuth");
 const requireRole = require("./middleware/requireRole");
 const requireCompany = require("./middleware/requireCompany");
 const workOrderRoutes = require("./routes/workOrderRoutes");
+const equipmentGroupRoutes = require("./routes/equipmentGroupRoutes");
 
 
 const app = express();
@@ -22,6 +24,7 @@ app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth);
 app.use("/api/work-orders", workOrderRoutes);
+app.use("/api", equipmentGroupRoutes);
 
 app.get('/', (req, res) => {
     res.send("AI assistance backend running");
@@ -51,9 +54,24 @@ app.post("/api/machines", requireRole("admin", "manager"), requireCompany, async
         });
     }
 
+    // Optional group selected when creating a new machine. Verify ownership.
+    const groupId = req.body.groupId ?? null;
+    if (groupId !== null) {
+        if (typeof groupId !== "string" || !mongoose.isValidObjectId(groupId)) {
+            return res.status(400).json({ message: "Invalid area ID" });
+        }
+        const ownGroup = await EquipmentGroup.exists({
+            _id: groupId, companyId: req.user.companyId
+        });
+        if (!ownGroup) {
+            return res.status(404).json({ message: "Area not found" });
+        }
+    }
+
     const newMachine = await Machine.create({
         name: req.body.name,
-        companyId: req.user.companyId
+        companyId: req.user.companyId,
+        groupId
     });
 
         res.status(201).json(newMachine);
