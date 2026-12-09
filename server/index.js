@@ -2,6 +2,23 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const Machine = require('./models/Machine');
+
+const createMachineSearchLimiters =
+    require('./middleware/machineSearchRateLimit');
+
+const {
+    userLimiter: machineSearchUserLimiter,
+    companyLimiter: machineSearchCompanyLimiter
+} = createMachineSearchLimiters();
+
+const MACHINE_SEARCH_TIMEOUT_MS = 5000;
+const {
+    MAX_MACHINE_CURSOR_LENGTH,
+    MACHINE_NAME_ERROR,
+    isValidMachineName,
+    isValidMachineCursorEncoding,
+    decodeMachineCursor
+} = require('./services/machineSearchValidation');
 const EquipmentGroup = require('./models/EquipmentGroup');
 const getAIResponse = require('./services/aiService');
 const Part = require('./models/Part');
@@ -48,11 +65,11 @@ app.get("/api/machines", requireCompany, async(req, res) => {
 app.post("/api/machines", requireRole("admin", "manager"), requireCompany, async(req, res) => {
 
     try {
-        if(!req.body.name) {
-        return res.status(400).json({
-            message: "Machine name is required"
-        });
-    }
+        if (!isValidMachineName(req.body?.name)) {
+            return res.status(400).json({
+                message: MACHINE_NAME_ERROR
+            });
+        }
 
     // Optional group selected when creating a new machine. Verify ownership.
     const groupId = req.body.groupId ?? null;
@@ -79,6 +96,119 @@ app.post("/api/machines", requireRole("admin", "manager"), requireCompany, async
         res.status(500).json({
         message: "Error creating machine",
         error: err.message
+        });
+    }
+});
+
+
+// Paginated company-scoped machine search for large equipment lists.
+// This endpoint is additive: existing GET /api/machines remains unchanged.
+// Indexed NAME-PREFIX search (case-insensitive); exact MongoDB ID also supported.
+app.get(
+    "/api/machines/search",
+    requireCompany,
+    machineSearchUserLimiter,
+    machineSearchCompanyLimiter,
+    async (req, res) => {
+    try {
+        const q = req.query.q ?? '';
+        const rawLimit = req.query.limit ?? '25';
+        const rawCursor = req.query.cursor;
+
+        if (typeof q !== 'string' || q.trim().length > 80) {
+            return res.status(400).json({ message: 'Search must be 80 characters or fewer' });
+        }
+        if (typeof rawLimit !== 'string' || !/^\d{1,2}$/.test(rawLimit) ||
+            Number(rawLimit) < 1 || Number(rawLimit) > 50) {
+            return res.status(400).json({ message: 'Limit must be from 1 to 50' });
+        }
+        if (
+            rawCursor !== undefined &&
+            !isValidMachineCursorEncoding(rawCursor)
+        ) {
+            return res.status(400).json({ message: 'Invalid search cursor' });
+        }
+
+        const term = q.trim();
+        const limit = Number(rawLimit);
+        const companyId = req.user.companyId;
+
+        // Search by complete MongoDB machine ID, restricted to this company.
+        if (mongoose.isValidObjectId(term) && /^[a-f0-9]{24}$/i.test(term)) {
+            if (rawCursor) return res.status(400).json({ message: 'Invalid search cursor' });
+            const machine = await Machine.findOne({ _id: term, companyId })
+                .select('_id name groupId')
+                .maxTimeMS(MACHINE_SEARCH_TIMEOUT_MS)
+                .lean();
+            return res.json({ items: machine ? [machine] : [], hasMore: false, nextCursor: null });
+        }
+
+        const filters = [{ companyId }];
+        if (term) {
+            // Case-insensitive range using the matching collation index.
+            // Unlike /regex/i, this can use the name index for prefix lookup.
+            filters.push({ name: { $gte: term, $lt: term + '\uffff' } });
+        }
+
+        if (rawCursor) {
+            const cursor = decodeMachineCursor(
+                rawCursor,
+                term
+            );
+
+            if (!cursor) {
+                return res.status(400).json({
+                    message: 'Invalid search cursor'
+                });
+            }
+
+            filters.push({
+                $or: [
+                    { name: { $gt: cursor.name } },
+                    { name: cursor.name, _id: { $gt: new mongoose.Types.ObjectId(cursor.id) } }
+                ]
+            });
+        }
+
+        const matches = await Machine.find({ $and: filters })
+            .select('_id name groupId')
+            .collation({ locale: 'en', strength: 2 })
+            .sort({ name: 1, _id: 1 })
+            .limit(limit + 1)
+            .maxTimeMS(MACHINE_SEARCH_TIMEOUT_MS)
+            .lean();
+
+        const hasMore = matches.length > limit;
+        const items = matches.slice(0, limit);
+        const last = items[items.length - 1];
+        const nextCursor = hasMore && last
+            ? Buffer.from(JSON.stringify({
+                v: 1, q: term, name: last.name, id: String(last._id)
+              })).toString('base64url')
+            : null;
+
+        if (
+            nextCursor &&
+            nextCursor.length > MAX_MACHINE_CURSOR_LENGTH
+        ) {
+            return res.status(409).json({
+                message:
+                    'A legacy machine name exceeds the pagination limit. Contact an administrator.'
+            });
+        }
+
+        res.json({ items, hasMore, nextCursor });
+    } catch (err) {
+        if (err?.code === 50) {
+            res.set('Retry-After', '2');
+
+            return res.status(503).json({
+                message: 'Machine search timed out. Please try again.'
+            });
+        }
+
+        return res.status(500).json({
+            message: 'Error searching machines'
         });
     }
 });
@@ -151,6 +281,18 @@ app.delete("/api/machines/:id", requireRole("admin"), requireCompany, async (req
 
 
 app.patch("/api/machines/:id", requireRole("admin", "manager"), requireCompany, async (req, res) => {
+    if (
+        Object.prototype.hasOwnProperty.call(
+            req.body ?? {},
+            'name'
+        ) &&
+        !isValidMachineName(req.body.name)
+    ) {
+        return res.status(400).json({
+            message: MACHINE_NAME_ERROR
+        });
+    }
+
 
     try {
 

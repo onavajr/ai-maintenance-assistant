@@ -1,9 +1,17 @@
 const mongoose = require("mongoose");
+const {
+    MACHINE_NAME_ERROR,
+    isValidMachineName
+} = require('../services/machineSearchValidation');
 
 const machineSchema = new mongoose.Schema({
     name: {
         type: String,
-        required: true
+        required: true,
+        validate: {
+            validator: isValidMachineName,
+            message: MACHINE_NAME_ERROR
+        }
     },
 
     companyId: {
@@ -19,6 +27,13 @@ const machineSchema = new mongoose.Schema({
         default: null
     }
 });
+
+// Supports company-isolated, case-insensitive machine name-prefix searches.
+// Index creation is managed by MongoDB/Mongoose (verify it exists before load testing).
+machineSchema.index(
+    { companyId: 1, name: 1, _id: 1 },
+    { name: 'machine_company_name_ci', collation: { locale: 'en', strength: 2 } }
+);
 
 const Machine = mongoose.model("Machine", machineSchema);
 

@@ -5,6 +5,8 @@ import Navigation from './Navigation'
 import './Navigation.css'
 import MachineManagement from './MachineManagement'
 import './MachineManagement.css'
+import WorkOrderManagement from './WorkOrderManagement'
+import './WorkOrderManagement.css'
 import './Login.css'
 import './Dashboard.css'
 
@@ -341,34 +343,13 @@ function Dashboard({
               />
             )}
             {activePage === 'workOrders' && (
-              <section className="app-view-card">
-                <h3>Work Orders ({workOrders.length})</h3>
-                {workOrders.length === 0 ? (
-                  <p className="dashboard-empty">No work orders created yet.</p>
-                ) : (
-                  <ul className="dashboard-list work-order-list">
-                    {workOrders.map((order) => {
-                      const machineId = typeof order.machine === 'string'
-                        ? order.machine
-                        : order.machine?._id
-                      return (
-                        <li key={order._id}>
-                          <div className="app-list-main">
-                            <strong>{order.title}</strong>
-                            <span className="app-list-detail">
-                              {machineNames[machineId] || 'Machine unavailable'}
-                              {' • '}{formatDate(order.createdAt)}
-                            </span>
-                          </div>
-                          <span className={`dashboard-status app-list-status status-${order.status}`}>
-                            {statusNames[order.status] || order.status}
-                          </span>
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </section>
+              <WorkOrderManagement
+                token={token}
+                machines={machines}
+                workOrders={workOrders}
+                onDataChanged={() => setRefreshKey((value) => value + 1)}
+                onSessionExpired={onSessionExpired}
+              />
             )}
             {activePage === 'inventory' && (
               <section className="app-view-card">
