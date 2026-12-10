@@ -66,6 +66,12 @@ router.post("/", async (req, res) => {
             });
         }
 
+        if (existingMachine.archivedAt) {
+            return res.status(409).json({
+                message: "Restore this machine before creating a work order."
+            });
+        }
+
         let technicianId = null;
 
         if (assignedTo != null) {
@@ -98,7 +104,22 @@ router.post("/", async (req, res) => {
         }
 
         // Ownership, creator and initial status are server-controlled.
-        const workOrder = await WorkOrder.create({
+        
+const workOrder = await mongoose.connection.transaction(
+    async session => {
+        const lockedMachine = await Machine.findOneAndUpdate(
+            {
+                _id: existingMachine._id,
+                companyId, archivedAt: null
+            },
+            { $inc: { __v: 1 } },
+            { session }
+        ).select("_id");
+
+        if (!lockedMachine) return null;
+
+        const [created] = await WorkOrder.create(
+            [{
             companyId,
             machine: existingMachine._id,
             title: title.trim(),
@@ -107,7 +128,19 @@ router.post("/", async (req, res) => {
             status: "open",
             assignedTo: technicianId,
             createdBy: req.user.id
-        });
+            }],
+            { session }
+        );
+
+        return created;
+    }
+);
+
+if (!workOrder) {
+    return res.status(404).json({
+        message: "Machine not found"
+    });
+}
 
         return res.status(201).json(workOrder);
 

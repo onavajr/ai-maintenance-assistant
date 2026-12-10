@@ -20,6 +20,12 @@ const machineSchema = new mongoose.Schema({
         default: null
     },
 
+    // Null or missing means active.
+    archivedAt: {
+        type: Date,
+        default: null
+    },
+
     // Optional equipment area. Legacy machines remain unassigned.
     groupId: {
         type: mongoose.Schema.Types.ObjectId,

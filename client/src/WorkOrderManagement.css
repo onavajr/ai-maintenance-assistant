@@ -111,3 +111,120 @@
   .wo-filters { grid-template-columns: 1fr; }
   .wo-order-heading { align-items: flex-start; }
 }
+
+
+/* Work Order hierarchical area dropdown */
+
+.wo-form .wo-tree-label {
+    font-size: 14px;
+    font-weight: 600;
+}
+
+.wo-form .wo-area-tree {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.wo-area-tree > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    min-height: 44px;
+    padding: 10px 12px;
+    border: 1px solid currentColor;
+    border-color: color-mix(
+        in srgb, currentColor 30%, transparent
+    );
+    border-radius: 8px;
+    cursor: pointer;
+    box-sizing: border-box;
+    list-style: none;
+    overflow-wrap: anywhere;
+}
+
+.wo-area-tree > summary::-webkit-details-marker {
+    display: none;
+}
+
+.wo-area-tree[open] .wo-tree-chevron {
+    transform: rotate(180deg);
+}
+
+.wo-area-tree .wo-tree-options {
+    margin-top: 6px;
+    padding: 6px;
+    max-height: 340px;
+    max-height: min(45dvh, 340px);
+    overflow-y: auto;
+    border: 1px solid currentColor;
+    border-color: color-mix(
+        in srgb, currentColor 25%, transparent
+    );
+    border-radius: 8px;
+    box-sizing: border-box;
+}
+
+.wo-area-tree .wo-tree-row {
+    display: grid;
+    grid-template-columns: 44px minmax(0, 1fr);
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin: 3px 0;
+}
+
+.wo-form .wo-area-tree .wo-tree-choice {
+    display: block;
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    padding: 10px;
+    text-align: left;
+    font: inherit;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 6px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    box-sizing: border-box;
+    cursor: pointer;
+}
+
+.wo-form .wo-area-tree .wo-tree-toggle {
+    width: 44px;
+    min-height: 44px;
+    padding: 0;
+    color: inherit;
+    background: transparent;
+    font-size: 18px;
+    cursor: pointer;
+    border: 1px solid transparent;
+    border-radius: 6px;
+}
+
+.wo-area-tree .wo-tree-choice:hover,
+.wo-area-tree .wo-tree-toggle:hover {
+    background: rgba(128, 128, 128, 0.12);
+}
+
+.wo-area-tree .wo-tree-choice[aria-pressed="true"] {
+    background: rgba(59, 130, 246, 0.18);
+    border-color: #3b82f6;
+}
+
+.wo-area-tree summary:focus-visible,
+.wo-area-tree button:focus-visible {
+    outline: 2px solid #3b82f6;
+    outline-offset: -2px;
+}
+
+.wo-area-tree .wo-tree-divider {
+    height: 1px;
+    background: currentColor;
+    opacity: 0.15;
+    margin: 6px 0;
+}

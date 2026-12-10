@@ -1,13 +1,19 @@
 // Create-only nesting prevents circular parent relationships.
-export function flattenEquipmentGroups(groups) {
+export function flattenEquipmentGroups(groups, collapsedIds = new Set()) {
+  const visited = new Set()
   function visit(parentId, depth) {
     return groups
       .filter((group) => String(group.parentId || '') === parentId)
       .sort((a, b) => a.name.localeCompare(b.name))
-      .flatMap((group) => [
-        { group, depth },
-        ...visit(String(group._id), depth + 1),
-      ])
+      .flatMap((group) => {
+        const id = String(group._id)
+        if (visited.has(id)) return []
+        visited.add(id)
+        return [
+          { group, depth },
+          ...(collapsedIds.has(id) ? [] : visit(id, depth + 1)),
+        ]
+      })
   }
   return visit('', 0)
 }

@@ -7,20 +7,182 @@ export default function EquipmentGroups({
   groups,
   machines,
   canManage,
+  canDelete = false,
   selectedGroup,
   onSelect,
   onAreasChanged,
   onSessionExpired,
 }) {
   const [newName, setNewName] = useState('')
+  const [editingGroup, setEditingGroup] = useState(null)
+  const [deletingGroup, setDeletingGroup] = useState(null)
+  const [deleteMode, setDeleteMode] = useState('empty')
+  const [destinationId, setDestinationId] = useState('')
+  const [deleteError, setDeleteError] = useState('')
+  const [editName, setEditName] = useState('')
   const [newKind, setNewKind] = useState('line')
   const [parentId, setParentId] = useState('')
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
+  const [collapsedIds, setCollapsedIds] = useState([])
   const flatGroups = flattenEquipmentGroups(groups)
+  const visibleGroups = flattenEquipmentGroups(groups, new Set(collapsedIds))
+  const parentIds = new Set(groups.filter(group => group.parentId).map(group => String(group.parentId)))
+
+  function toggleGroup(id) {
+    setCollapsedIds(previous => previous.includes(id)
+      ? previous.filter(value => value !== id)
+      : [...previous, id])
+  }
   const lookup = Object.fromEntries(groups.map((group) => [String(group._id), group]))
   const unassignedCount = machines.filter((machine) => !machine.groupId).length
+
+  function startEditing(group) {
+    setEditingGroup(group)
+    setEditName(group.name)
+    setError('')
+    setMessage('')
+  }
+
+  async function renameGroup(event) {
+    event.preventDefault()
+
+    if (!canManage || saving || !editingGroup) return
+
+    const name = editName.trim()
+
+    if (!name || name.length > 100) {
+      setError('Enter a name of 1–100 characters.')
+      return
+    }
+
+    setSaving(true)
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(
+        '/api/equipment-groups/' + editingGroup._id + '/name',
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token,
+          },
+          body: JSON.stringify({ name }),
+        }
+      )
+
+      const data = await response.json().catch(() => ({}))
+
+      if (response.status === 401) {
+        onSessionExpired()
+        return
+      }
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to rename area')
+      }
+
+      setMessage(editingGroup.name + ' renamed to ' + data.name)
+      setEditingGroup(null)
+      setEditName('')
+      onAreasChanged()
+
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  function openDelete(group) {
+    if (!canDelete || saving) return
+
+    setDeletingGroup(String(group._id))
+    setDeleteMode('empty')
+    setDestinationId('')
+    setDeleteError('')
+    setEditingGroup(null)
+    setError('')
+    setMessage('')
+  }
+
+  async function deleteGroup(event, group) {
+    event.preventDefault()
+
+    if (!canDelete || saving) return
+
+    if (deleteMode === 'move' && !destinationId) {
+      setDeleteError('Select a destination area.')
+      return
+    }
+
+    if (!window.confirm(
+      'Confirm deletion of "' + group.name +
+      '"? Existing machines and work orders will be preserved.'
+    )) return
+
+    setSaving(true)
+    setDeleteError('')
+    setError('')
+    setMessage('')
+
+    try {
+      const response = await fetch(
+        '/api/equipment-groups/' + group._id,
+        {
+          method: 'DELETE',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token,
+          },
+          body: JSON.stringify({
+            mode: deleteMode,
+            destinationId: deleteMode === 'move'
+              ? destinationId
+              : null,
+          }),
+        }
+      )
+
+      const data = await response.json().catch(() => ({}))
+
+      if (response.status === 401) {
+        onSessionExpired()
+        return
+      }
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to delete area')
+      }
+
+      if (selectedGroup === String(group._id)) {
+        onSelect('all')
+      }
+
+      if (parentId === String(group._id)) {
+        setParentId('')
+      }
+
+      setDeletingGroup(null)
+      setDestinationId('')
+
+      setMessage(
+        group.name + ' deleted. ' +
+        (data.movedMachines ?? 0) + ' machines reassigned, ' +
+        (data.movedAreas ?? 0) + ' child areas relocated.'
+      )
+
+      onAreasChanged(true)
+
+    } catch (err) {
+      setDeleteError(err.message || 'Unable to delete area')
+    } finally {
+      setSaving(false)
+    }
+  }
 
   async function createGroup(event) {
     event.preventDefault()
@@ -59,7 +221,7 @@ export default function EquipmentGroups({
 
   return (
     <section className="app-view-card machine-section equipment-groups">
-      <h3>Production Lines & Areas</h3>
+      <h3>Equipment Hierarchy</h3>
       <p>Organize different machines by line, cage, or another work area. Existing machines remain unassigned until you choose an area.</p>
       <div className="equipment-group-list" aria-label="Filter machines by area">
         <button type="button" aria-pressed={selectedGroup === 'all'} onClick={() => onSelect('all')}>
@@ -68,24 +230,201 @@ export default function EquipmentGroups({
         <button type="button" aria-pressed={selectedGroup === 'unassigned'} onClick={() => onSelect('unassigned')}>
           Unassigned ({unassignedCount})
         </button>
-        {flatGroups.map(({ group, depth }) => {
-          const count = machines.filter((machine) =>
-            machineBelongsToGroup(machine.groupId, String(group._id), lookup)
+        {visibleGroups.map(({ group, depth }) => {
+          const id = String(group._id)
+          const hasChildren = parentIds.has(id)
+          const expanded = !collapsedIds.includes(id)
+
+          const count = machines.filter(machine =>
+            machineBelongsToGroup(machine.groupId, id, lookup)
           ).length
+
           return (
-            <button
-              key={group._id}
-              type="button"
-              style={{ paddingLeft: `${12 + Math.min(depth, 12) * 18}px` }}
-              aria-pressed={selectedGroup === String(group._id)}
-              onClick={() => onSelect(String(group._id))}
-            >
-              <span aria-hidden="true">{depth ? '↳' : '▸'}</span>
-              {group.name} <span className="equipment-group-kind">({group.kind})</span> — {count}
-            </button>
+            <div key={id} style={{
+              display: 'grid',
+              gridTemplateColumns: '36px minmax(0, 1fr)' +
+                (canManage ? ' auto' : '') +
+                (canDelete ? ' auto' : ''),
+              gap: 4,
+              paddingLeft: Math.min(depth, 12) * 18,
+            }}>
+              {hasChildren ? (
+                <button type="button"
+                  style={{ padding: 0, width: '36px', textAlign: 'center' }}
+                  aria-expanded={expanded}
+                  aria-label={(expanded ? 'Collapse ' : 'Expand ') + group.name}
+                  onClick={() => toggleGroup(id)}>
+                  {expanded ? '▾' : '▸'}
+                </button>
+              ) : <span aria-hidden="true" />}
+
+              <button type="button"
+                style={{ minWidth: 0, textAlign: 'left', overflowWrap: 'anywhere' }}
+                aria-pressed={selectedGroup === id}
+                onClick={() => onSelect(id)}>
+                {group.name} <span className="equipment-group-kind">({group.kind})</span> — {count} machines
+              </button>
+
+              {canManage && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  style={{ width: 'auto', padding: '8px' }}
+                  onClick={() => startEditing(group)}
+                >
+                  Edit
+                </button>
+              )}
+
+              {canDelete && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  style={{ width: 'auto', padding: '8px' }}
+                  onClick={() => openDelete(group)}
+                >
+                  Delete
+                </button>
+              )}
+
+              {canDelete && deletingGroup === id && (
+                <form
+                  className="equipment-group-form"
+                  style={{
+                    gridColumn: '1 / -1',
+                    padding: 12,
+                    border: '1px solid currentColor',
+                    borderRadius: 8,
+                  }}
+                  onSubmit={event => deleteGroup(event, group)}
+                >
+                  <h4>Delete {group.name}</h4>
+
+                  <p>
+                    Direct machines: {machines.filter(
+                      machine => String(machine.groupId) === id
+                    ).length}
+                    {' | '}
+                    Child areas: {groups.filter(
+                      item => String(item.parentId) === id
+                    ).length}
+                  </p>
+
+                  <label>
+                    What happens to the contents?
+                    <select
+                      value={deleteMode}
+                      disabled={saving}
+                      onChange={event => {
+                        setDeleteMode(event.target.value)
+                        setDeleteError('')
+                      }}
+                    >
+                      <option value="empty">
+                        Delete only if empty
+                      </option>
+                      <option value="detach">
+                        Unassign machines and promote child areas
+                      </option>
+                      <option value="move">
+                        Move contents to another area
+                      </option>
+                    </select>
+                  </label>
+
+                  {deleteMode === 'move' && (
+                    <label>
+                      Destination area
+                      <select
+                        value={destinationId}
+                        disabled={saving}
+                        required
+                        onChange={event =>
+                          setDestinationId(event.target.value)
+                        }
+                      >
+                        <option value="">
+                          Select destination
+                        </option>
+
+                        {flatGroups.filter(({ group: candidate }) =>
+                          !machineBelongsToGroup(
+                            String(candidate._id),
+                            id,
+                            lookup
+                          )
+                        ).map(({ group: candidate, depth }) => (
+                          <option
+                            key={candidate._id}
+                            value={candidate._id}
+                          >
+                            {'— '.repeat(Math.min(depth, 12))}
+                            {candidate.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+
+                  <p>
+                    No machines or work orders will be deleted.
+                    Nested child-area contents remain together.
+                  </p>
+
+                  {deleteError && (
+                    <p className="machine-error" role="alert">
+                      {deleteError}
+                    </p>
+                  )}
+
+                  <button
+                    type="submit"
+                    disabled={
+                      saving ||
+                      (deleteMode === 'move' && !destinationId)
+                    }
+                  >
+                    {saving ? 'Processing...' : 'Confirm Delete'}
+                  </button>
+
+                  <button
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setDeletingGroup(null)}
+                  >
+                    Cancel
+                  </button>
+                </form>
+              )}
+            </div>
           )
         })}
       </div>
+      {canManage && editingGroup && (
+        <form className="equipment-group-form" onSubmit={renameGroup}>
+          <h4>Edit {editingGroup.name}</h4>
+          <label>
+            Equipment name
+            <input
+              value={editName}
+              onChange={event => setEditName(event.target.value)}
+              maxLength={100}
+              disabled={saving}
+              required
+            />
+          </label>
+          <button type="submit" disabled={saving || !editName.trim()}>
+            {saving ? 'Saving...' : 'Save Changes'}
+          </button>
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => setEditingGroup(null)}
+          >
+            Cancel
+          </button>
+        </form>
+      )}
       {groups.length === 0 && <p>No areas yet. Add Line 1, Line 2, or Cage 1 below.</p>}
       {canManage && (
         <form className="equipment-group-form" onSubmit={createGroup}>

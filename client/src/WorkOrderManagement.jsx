@@ -101,12 +101,241 @@ export default function WorkOrderManagement({
 
   const [machineGroups, setMachineGroups] = useState(null)
 
-  const groupLookup = new Map(
-    (machineGroups?.token === token
-      ? machineGroups.items
-      : []
-    ).map(group => [String(group._id), group.name])
+  const [woAreaState, setWoAreaState] = useState({
+    token: null,
+    value: 'all',
+  })
+
+  const [woAreaQuery, setWoAreaQuery] = useState('')
+  const [woAreaLimit, setWoAreaLimit] = useState(25)
+  const [woExpandedAreaIds, setWoExpandedAreaIds] = useState({
+    token: null,
+    ids: [],
+  })
+
+  const woAreaScope = woAreaState.token === token
+    ? woAreaState.value
+    : 'all'
+
+  const woAreaRecords = machineGroups?.token === token
+    ? machineGroups.items
+    : []
+
+  const woAreaById = new Map(
+    woAreaRecords.map(group => [String(group._id), group])
   )
+
+  // Build the complete path of each area.
+
+  function woAreaPath(id) {
+    const names = []
+    const visited = new Set()
+    let currentId = id ? String(id) : ''
+
+    while (currentId && !visited.has(currentId)) {
+      visited.add(currentId)
+
+      const group = woAreaById.get(currentId)
+
+      if (!group) {
+        names.unshift('Unknown area')
+        break
+      }
+
+      names.unshift(group.name)
+
+      currentId = group.parentId
+        ? String(group.parentId)
+        : ''
+    }
+
+    return names.join(' / ')
+  }
+
+  const groupLookup = new Map(
+    woAreaRecords.map(group => [
+      String(group._id),
+      woAreaPath(group._id),
+    ])
+  )
+
+  const expandedAreas = new Set(
+    woExpandedAreaIds.token === token
+      ? woExpandedAreaIds.ids
+      : []
+  )
+
+  const areaChildren = new Map()
+  const areaRows = []
+  const visitedAreas = new Set()
+
+  for (const group of woAreaRecords) {
+    const parent = String(group.parentId || '')
+    const parentKey = woAreaById.has(parent) ? parent : ''
+
+    if (!areaChildren.has(parentKey)) {
+      areaChildren.set(parentKey, [])
+    }
+
+    areaChildren.get(parentKey).push(group)
+  }
+
+  for (const children of areaChildren.values()) {
+    children.sort((a, b) => a.name.localeCompare(b.name))
+  }
+
+  function visitArea(group, depth, visible) {
+    const id = String(group._id)
+
+    if (visitedAreas.has(id)) return
+    visitedAreas.add(id)
+
+    const children = areaChildren.get(id) || []
+    const expanded = expandedAreas.has(id)
+
+    if (visible) {
+      areaRows.push({
+        group,
+        id,
+        depth,
+        expanded,
+        hasChildren: children.length > 0,
+      })
+    }
+
+    for (const child of children) {
+      visitArea(child, depth + 1, visible && expanded)
+    }
+  }
+
+  for (const group of areaChildren.get('') || []) {
+    visitArea(group, 0, true)
+  }
+
+  // Keep legacy disconnected records accessible.
+
+  for (const group of woAreaRecords) {
+    if (!visitedAreas.has(String(group._id))) {
+      visitArea(group, 0, true)
+    }
+  }
+
+  function toggleWorkOrderArea(id) {
+    setWoExpandedAreaIds(previous => {
+      const ids = new Set(
+        previous.token === token ? previous.ids : []
+      )
+
+      if (ids.has(id)) {
+        ids.delete(id)
+      } else {
+        ids.add(id)
+      }
+
+      return { token, ids: [...ids] }
+    })
+  }
+
+  function chooseTreeArea(event, id) {
+    const dropdown = event.currentTarget.closest('details')
+
+    changeWorkOrderArea(id)
+
+    if (dropdown) {
+      dropdown.open = false
+      dropdown.querySelector('summary')?.focus()
+    }
+  }
+
+  const selectedAreaLabel =
+    woAreaScope === 'all'
+      ? 'All production lines and areas'
+      : woAreaScope === 'unassigned'
+        ? 'Unassigned tools'
+        : woAreaPath(woAreaScope)
+
+  // Include machines belonging to any descendant area.
+
+  function woBelongsToArea(machine, areaId) {
+    if (areaId === 'all') return true
+
+    if (areaId === 'unassigned') {
+      return !machine.groupId
+    }
+
+    if (!woAreaById.has(areaId)) return false
+
+    let currentId = machine.groupId
+      ? String(machine.groupId)
+      : ''
+
+    const visited = new Set()
+
+    while (currentId && !visited.has(currentId)) {
+      if (currentId === areaId) return true
+
+      visited.add(currentId)
+
+      const parentId = woAreaById.get(currentId)?.parentId
+
+      currentId = parentId ? String(parentId) : ''
+    }
+
+    return false
+  }
+
+  // Preserve the complete machine list for historical work orders.
+  // Only active machines are eligible for new work orders.
+
+  const woActiveMachines = machines.filter(
+    machine => !machine.archivedAt
+  )
+
+  const woActiveIds = new Set(
+    woActiveMachines.map(machine => String(machine._id))
+  )
+
+  const woAvailableMachines = woActiveMachines.filter(
+    machine => woBelongsToArea(machine, woAreaScope)
+  )
+
+  const woAllowedIds = new Set(
+    woAvailableMachines.map(machine => String(machine._id))
+  )
+
+  const woSearchTerm = woAreaQuery.trim().toLowerCase()
+
+  const woScopedMatches = woAvailableMachines
+    .filter(machine =>
+      !woSearchTerm ||
+      machine.name.toLowerCase().startsWith(woSearchTerm) ||
+      String(machine._id).toLowerCase() === woSearchTerm
+    )
+    .sort((a, b) => a.name.localeCompare(b.name))
+
+  const woScopedOptions = woScopedMatches.slice(0, woAreaLimit)
+
+  // Keep a selected tool visible during searches.
+
+  const woSelectedTool = woAvailableMachines.find(
+    machine => String(machine._id) === String(machineId)
+  )
+
+  if (
+    woSelectedTool &&
+    !woScopedOptions.some(
+      machine => String(machine._id) === String(woSelectedTool._id)
+    )
+  ) {
+    woScopedOptions.unshift(woSelectedTool)
+  }
+
+  function changeWorkOrderArea(value) {
+    setWoAreaState({ token, value })
+    setWoAreaQuery('')
+    setWoAreaLimit(25)
+    setSelection(null)
+  }
 
   function machineLabel(machine) {
     const group = machine.groupId
@@ -114,8 +343,7 @@ export default function WorkOrderManagement({
         'Area ID: ' + String(machine.groupId)
       : 'Unassigned'
 
-    return machine.name +
-      ' — ' + group +
+    return machine.name + ' — ' + group +
       ' — ID: ' + String(machine._id)
   }
 
@@ -147,7 +375,7 @@ export default function WorkOrderManagement({
 
         const data = await response.json()
 
-        if (!Array.isArray(data)) {
+        if (!Array.isArray(data?.groups)) {
           throw new Error('Invalid equipment group response')
         }
 
@@ -155,7 +383,7 @@ export default function WorkOrderManagement({
 
         setMachineGroups({
           token,
-          items: data,
+          items: data.groups,
         })
       } catch {
         if (controller.signal.aborted) return
@@ -163,6 +391,7 @@ export default function WorkOrderManagement({
         setMachineGroups({
           token,
           items: [],
+          error: 'Unable to load production lines and areas.',
         })
       }
     }
@@ -315,6 +544,11 @@ export default function WorkOrderManagement({
     setError('')
     setSuccess('')
 
+    if (!machineId || !woAllowedIds.has(String(machineId))) {
+      setError('Select an active tool in the chosen equipment area.')
+      return
+    }
+
     if (!machineId || title.trim().length < 3 || !description.trim()) {
       setError('Choose a machine and enter a title and description.')
       return
@@ -368,10 +602,127 @@ export default function WorkOrderManagement({
       <section className="wo-panel">
         <h3>Create a work order</h3>
         <p className="wo-hint">Report a maintenance issue for an existing company machine. All changes are saved to MongoDB.</p>
-        {machines.length === 0 ? (
-          <p className="wo-empty">Create a machine in the Machines section before reporting maintenance.</p>
+        {woActiveMachines.length === 0 ? (
+          <p className="wo-empty">Create or restore an active machine before reporting maintenance.</p>
         ) : (
           <form className="wo-form" onSubmit={handleCreate}>
+            <div
+              id="wo-equipment-area-label"
+              className="wo-tree-label"
+            >
+              Production Line / Area
+            </div>
+
+            <details
+              className="wo-area-tree"
+              onKeyDown={event => {
+                if (event.key === 'Escape') {
+                  event.currentTarget.open = false
+                  event.currentTarget.querySelector('summary')?.focus()
+                }
+              }}
+            >
+              <summary aria-labelledby="wo-equipment-area-label wo-selected-area">
+                <span id="wo-selected-area">
+                  {selectedAreaLabel}
+                </span>
+                <span className="wo-tree-chevron" aria-hidden="true">
+                  ▾
+                </span>
+              </summary>
+
+              <div className="wo-tree-options">
+
+                <button
+                  type="button"
+                  className="wo-tree-choice"
+                  aria-pressed={woAreaScope === 'all'}
+                  disabled={busy}
+                  onClick={event => chooseTreeArea(event, 'all')}
+                >
+                  All production lines and areas
+                </button>
+
+                <button
+                  type="button"
+                  className="wo-tree-choice"
+                  aria-pressed={woAreaScope === 'unassigned'}
+                  disabled={busy}
+                  onClick={event => chooseTreeArea(event, 'unassigned')}
+                >
+                  Unassigned tools
+                </button>
+
+                <div className="wo-tree-divider" />
+
+                {areaRows.map(({
+                  group,
+                  id,
+                  depth,
+                  expanded,
+                  hasChildren,
+                }) => (
+                  <div
+                    key={id}
+                    className="wo-tree-row"
+                    style={{
+                      paddingInlineStart:
+                        Math.min(depth, 5) * 12,
+                    }}
+                  >
+                    {hasChildren ? (
+                      <button
+                        type="button"
+                        className="wo-tree-toggle"
+                        aria-expanded={expanded}
+                        aria-label={
+                          (expanded ? 'Collapse ' : 'Expand ') +
+                          group.name
+                        }
+                        onClick={() => toggleWorkOrderArea(id)}
+                      >
+                        {expanded ? '▾' : '▸'}
+                      </button>
+                    ) : (
+                      <span aria-hidden="true" />
+                    )}
+
+                    <button
+                      type="button"
+                      className="wo-tree-choice"
+                      aria-pressed={woAreaScope === id}
+                      disabled={busy}
+                      onClick={event => chooseTreeArea(event, id)}
+                    >
+                      {group.name}
+                    </button>
+                  </div>
+                ))}
+
+                {woAreaRecords.length === 0 && (
+                  <p className="wo-hint">
+                    No production lines or areas available.
+                  </p>
+                )}
+
+              </div>
+            </details>
+
+            {machineGroups?.token !== token && (
+              <p className="wo-hint" role="status">
+                Loading production lines and areas...
+              </p>
+            )}
+
+            {machineGroups?.token === token &&
+              machineGroups.error && (
+                <p className="wo-error" role="alert">
+                  {machineGroups.error}
+                </p>
+            )}
+
+            {woAreaScope === 'all' ? (
+              <>
             {searchEnabled && (
               <div>
                 <label htmlFor="wo-machine-search">Search machines</label>
@@ -395,7 +746,7 @@ export default function WorkOrderManagement({
                 </p>
               </div>
             )}
-            <label htmlFor="wo-machine">Machine</label>
+            <label htmlFor="wo-machine">Tool / Machine</label>
             <select id="wo-machine" value={machineId} onChange={(event) => {
               const machine = machineOptions.find(
                 item => String(item._id) === event.target.value
@@ -405,8 +756,10 @@ export default function WorkOrderManagement({
                 machine ? { token, machine } : null
               )
             }} required>
-              <option value="">Select a machine</option>
-              {machineOptions.map((machine) => (
+              <option value="">Select a tool</option>
+              {machineOptions.filter(machine =>
+                woActiveIds.has(String(machine._id))
+              ).map((machine) => (
                 <option key={machine._id} value={machine._id}>{machineLabel(machine)}</option>
               ))}
             </select>
@@ -449,6 +802,96 @@ export default function WorkOrderManagement({
               </button>
             )}
 
+              </>
+            ) : (
+              <>
+                <label htmlFor="wo-area-tool-search">
+                  Search tools in selected area
+                </label>
+
+                <input
+                  id="wo-area-tool-search"
+                  type="search"
+                  value={woAreaQuery}
+                  maxLength={160}
+                  disabled={busy}
+                  placeholder="Tool name or complete machine ID"
+                  onChange={event => {
+                    setWoAreaQuery(event.target.value)
+                    setWoAreaLimit(25)
+                  }}
+                  style={{ width: '100%', minWidth: 0 }}
+                />
+
+                <label htmlFor="wo-area-tool">
+                  Tool / Machine
+                </label>
+
+                <select
+                  id="wo-area-tool"
+                  value={machineId}
+                  disabled={busy || woScopedOptions.length === 0}
+                  required
+                  onChange={event => {
+                    const machine = woScopedOptions.find(
+                      item => String(item._id) === event.target.value
+                    )
+
+                    setSelection(
+                      machine ? { token, machine } : null
+                    )
+                  }}
+                  style={{ width: '100%', minWidth: 0, maxWidth: '100%' }}
+                >
+                  <option value="">Select a tool</option>
+
+                  {woScopedOptions.map(machine => (
+                    <option key={machine._id} value={machine._id}>
+                      {machineLabel(machine)}
+                    </option>
+                  ))}
+                </select>
+
+                <p className="wo-hint" role="status">
+                  {woAvailableMachines.length} active tools in this area.
+                  {' '}
+                  Showing {Math.min(woAreaLimit, woScopedMatches.length)}
+                  {' of '}{woScopedMatches.length} matching tools.
+                </p>
+
+                {woScopedMatches.length === 0 && (
+                  <p className="wo-hint">
+                    No matching active tools in this area.
+                  </p>
+                )}
+
+                {woScopedMatches.length > woAreaLimit && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() =>
+                      setWoAreaLimit(previous => previous + 25)
+                    }
+                  >
+                    Load More Tools
+                  </button>
+                )}
+              </>
+            )}
+
+            {woSelectedTool && (
+              <p
+                className="wo-hint"
+                style={{ overflowWrap: 'anywhere' }}
+              >
+                Equipment location: {' '}
+                {woSelectedTool.groupId
+                  ? woAreaPath(woSelectedTool.groupId)
+                  : 'Unassigned'}
+                {' / '}{woSelectedTool.name}
+              </p>
+            )}
+
             <label htmlFor="wo-title">Problem / work order title</label>
             <input id="wo-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} minLength={3} placeholder="Example: Conveyor belt tracking issue" required />
 
@@ -461,7 +904,11 @@ export default function WorkOrderManagement({
                 <option key={value} value={value}>{label}</option>
               ))}
             </select>
-            <button className="wo-primary" type="submit" disabled={busy}>
+            <button
+              className="wo-primary"
+              type="submit"
+              disabled={busy || !woAllowedIds.has(String(machineId))}
+            >
               {busy ? 'Saving...' : 'Create Work Order'}
             </button>
           </form>

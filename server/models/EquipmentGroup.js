@@ -18,8 +18,7 @@ const equipmentGroupSchema = new mongoose.Schema({
     },
     normalizedName: {
         type: String,
-        required: true,
-        immutable: true
+        required: true
     },
     kind: {
         type: String,

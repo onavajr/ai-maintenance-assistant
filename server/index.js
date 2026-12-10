@@ -20,6 +20,7 @@ const {
     decodeMachineCursor
 } = require('./services/machineSearchValidation');
 const EquipmentGroup = require('./models/EquipmentGroup');
+const withEquipmentGroup = require('./services/withEquipmentGroup');
 const getAIResponse = require('./services/aiService');
 const Part = require('./models/Part');
 const InventoryTransaction = require('./models/InventoryTransaction');
@@ -85,11 +86,33 @@ app.post("/api/machines", requireRole("admin", "manager"), requireCompany, async
         }
     }
 
-    const newMachine = await Machine.create({
+    let equipmentWriteResult;
+    try {
+        equipmentWriteResult = await withEquipmentGroup(
+            req.user.companyId,
+            groupId,
+            async session => {
+                const payload = {
         name: req.body.name,
         companyId: req.user.companyId,
         groupId
-    });
+    };
+                if (!session) return Machine.create(payload);
+                const [created] = await Machine.create([payload], { session });
+                return created;
+            }
+        );
+    } catch (err) {
+        if (err.code === 11000) {
+            return res.status(409).json({ message: "Name already exists" });
+        }
+        console.error("Equipment creation error:", err.message);
+        return res.status(500).json({ message: "Unable to create equipment" });
+    }
+    if (equipmentWriteResult.groupMissing) {
+        return res.status(404).json({ message: "Equipment area not found" });
+    }
+    const newMachine = equipmentWriteResult.value;
 
         res.status(201).json(newMachine);
     } catch (err) {
@@ -136,14 +159,14 @@ app.get(
         // Search by complete MongoDB machine ID, restricted to this company.
         if (mongoose.isValidObjectId(term) && /^[a-f0-9]{24}$/i.test(term)) {
             if (rawCursor) return res.status(400).json({ message: 'Invalid search cursor' });
-            const machine = await Machine.findOne({ _id: term, companyId })
+            const machine = await Machine.findOne({ _id: term, companyId, archivedAt: null })
                 .select('_id name groupId')
                 .maxTimeMS(MACHINE_SEARCH_TIMEOUT_MS)
                 .lean();
             return res.json({ items: machine ? [machine] : [], hasMore: false, nextCursor: null });
         }
 
-        const filters = [{ companyId }];
+        const filters = [{ companyId, archivedAt: null }];
         if (term) {
             // Case-insensitive range using the matching collation index.
             // Unlike /regex/i, this can use the name index for prefix lookup.
@@ -260,25 +283,71 @@ app.get("/api/machines/:id", requireCompany, async (req, res) => {
 
 
 
-app.delete("/api/machines/:id", requireRole("admin"), requireCompany, async (req, res) => {
+
+app.delete("/api/machines/:id",
+    requireRole("admin"),
+    requireCompany,
+    async (req, res) => {
+
+    const WorkOrder = require("./models/WorkOrder");
+    const machineId = req.params.id;
+    const companyId = req.user.companyId;
+
+    if (!mongoose.isValidObjectId(machineId)) {
+        return res.status(400).json({
+            message: "Invalid machine ID"
+        });
+    }
 
     try {
+        const machine = await mongoose.connection.transaction(
+            async session => {
 
-        const machine = await Machine.findOneAndDelete({
-            _id: req.params.id,
-            companyId: req.user.companyId
-        });
+                const deleted = await Machine.findOneAndDelete(
+                    { _id: machineId, companyId },
+                    { session }
+                );
+
+                if (!deleted) return null;
+
+                const hasHistory = await WorkOrder.exists({
+                    machine: deleted._id
+                }).session(session);
+
+                if (hasHistory) {
+                    const error = new Error(
+                        "Machine has maintenance history"
+                    );
+
+                    error.code = "MACHINE_HAS_HISTORY";
+                    throw error;
+                }
+
+                return deleted;
+            }
+        );
 
         if (!machine) {
-            return res.status(404).json({ message: "Machine not found" });
+            return res.status(404).json({
+                message: "Machine not found"
+            });
         }
-        res.json(machine);
+
+        return res.json(machine);
+
     } catch (err) {
-        res.status(500).json({ message: "Error deleting machine", error: err.message });
+        if (err.code === "MACHINE_HAS_HISTORY") {
+            return res.status(409).json({
+                message:
+                    "Cannot delete a machine with existing work orders."
+            });
+        }
+
+        return res.status(500).json({
+            message: "Error deleting machine"
+        });
     }
 });
-
-
 
 app.patch("/api/machines/:id", requireRole("admin", "manager"), requireCompany, async (req, res) => {
     if (

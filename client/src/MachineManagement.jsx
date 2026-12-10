@@ -32,6 +32,11 @@ export default function MachineManagement({
   const [historyLoading, setHistoryLoading] = useState(false)
   const [historyError, setHistoryError] = useState('')
   const [saving, setSaving] = useState(false)
+  const [deletePermissionToken, setDeletePermissionToken] = useState(null)
+  const [deleteError, setDeleteError] = useState('')
+
+  const canDeleteMachines =
+    Boolean(token) && deletePermissionToken === token
   const [formError, setFormError] = useState('')
   const [groups, setGroups] = useState([])
   const [canManageGroups, setCanManageGroups] = useState(false)
@@ -43,7 +48,12 @@ export default function MachineManagement({
   const groupLookup = Object.fromEntries(groups.map((group) => [String(group._id), group]))
   const flatGroups = flattenEquipmentGroups(groups)
 
-  const visibleMachines = [...machines]
+  const activeMachines = machines.filter(machine => !machine.archivedAt)
+  const archivedMachines = machines.filter(machine => Boolean(machine.archivedAt))
+  const [archiveError, setArchiveError] = useState('')
+  const [archiveMessage, setArchiveMessage] = useState('')
+
+  const visibleMachines = [...activeMachines]
     .filter((machine) =>
       machine.name.toLowerCase().includes(search.trim().toLowerCase()) &&
       (selectedGroup === 'all' ||
@@ -72,10 +82,16 @@ export default function MachineManagement({
         if (!controller.signal.aborted) {
           setGroups(data.groups)
           setCanManageGroups(data.canManage === true)
+          setDeletePermissionToken(
+            data.canDeleteMachines === true ? token : null
+          )
           setGroupError('')
         }
       } catch (err) {
-        if (!controller.signal.aborted) setGroupError(err.message || 'Unable to load equipment areas')
+        if (!controller.signal.aborted) {
+          setDeletePermissionToken(null)
+          setGroupError(err.message || 'Unable to load equipment areas')
+        }
       }
     }
     loadGroups()
@@ -133,6 +149,58 @@ export default function MachineManagement({
     return data
   }
 
+  async function changeArchiveStatus(machine, archived) {
+    if (!canDeleteMachines || saving || assigningId !== null) return
+
+    const action = archived ? 'Archive' : 'Restore'
+
+    if (!window.confirm(
+      action + ' "' + machine.name +
+      '"? Maintenance history will be preserved.'
+    )) return
+
+    setSaving(true)
+    setArchiveError('')
+    setArchiveMessage('')
+
+    try {
+      const response = await fetch(
+        '/api/machines/' + encodeURIComponent(machine._id) + '/archive',
+        {
+          method: 'PATCH',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: 'Bearer ' + token,
+          },
+          body: JSON.stringify({ archived }),
+        }
+      )
+
+      const data = await response.json().catch(() => ({}))
+
+      if (response.status === 401) {
+        onSessionExpired()
+        return
+      }
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to update machine')
+      }
+
+      setArchiveMessage(
+        machine.name + (archived ? ' archived.' : ' restored.')
+      )
+
+      setEditingId(null)
+      onDataChanged()
+
+    } catch (err) {
+      setArchiveError(err.message || 'Unable to update machine')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function handleAdd(event) {
     event.preventDefault()
     const name = newName.trim()
@@ -155,6 +223,66 @@ export default function MachineManagement({
       onDataChanged()
     } catch (error) {
       setFormError(error.message || 'Unable to add machine')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDelete(machine) {
+    if (!canDeleteMachines || saving || assigningId !== null) return
+
+    const confirmed = window.confirm(
+      'Permanently delete "' + machine.name + '"?' +
+      '\nMachine ID: ' + String(machine._id) +
+      '\n\nThis action cannot be undone.'
+    )
+
+    if (!confirmed) return
+
+    setSaving(true)
+    setDeleteError('')
+
+    try {
+      const response = await fetch(
+        '/api/machines/' + encodeURIComponent(machine._id),
+        {
+          method: 'DELETE',
+          headers: {
+            Authorization: 'Bearer ' + token,
+          },
+        }
+      )
+
+      const data = await response.json().catch(() => ({}))
+
+      if (response.status === 401) {
+        onSessionExpired()
+        return
+      }
+
+      if (response.status === 403) {
+        setDeletePermissionToken(null)
+        throw new Error('Only administrators can delete machines.')
+      }
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Unable to delete machine.')
+      }
+
+      if (selectedId === machine._id) {
+        setSelectedId(null)
+        setHistory([])
+        setHistoryError('')
+        setHistoryLoading(false)
+      }
+
+      if (editingId === machine._id) {
+        setEditingId(null)
+      }
+
+      onDataChanged()
+    } catch (error) {
+      setDeleteError(error.message || 'Unable to delete machine.')
     } finally {
       setSaving(false)
     }
@@ -243,21 +371,24 @@ export default function MachineManagement({
 
   return (
     <div className="machine-management">
-      <EquipmentGroups
+      <EquipmentGroups canDelete={canDeleteMachines}
         token={token}
         groups={groups}
         machines={machines}
         canManage={canManageGroups}
         selectedGroup={selectedGroup}
         onSelect={setSelectedGroup}
-        onAreasChanged={() => setGroupRefresh((value) => value + 1)}
+        onAreasChanged={(machinesChanged = false) => {
+          setGroupRefresh(value => value + 1)
+          if (machinesChanged) onDataChanged()
+        }}
         onSessionExpired={onSessionExpired}
       />
       {groupError && <p className="machine-error" role="alert">{groupError}</p>}
       <section className="app-view-card machine-section">
         <div className="machine-section-head">
           <div>
-            <h3>Registered Machines ({machines.length})</h3>
+            <h3>Active Machines ({activeMachines.length})</h3>
             <p>Search equipment and view its maintenance history.</p>
           </div>
           <label className="machine-search">
@@ -271,7 +402,18 @@ export default function MachineManagement({
           </label>
         </div>
 
+        {archiveError && (
+          <p className="machine-error" role="alert">
+            {archiveError}
+          </p>
+        )}
+
+        {archiveMessage && (
+          <p role="status">{archiveMessage}</p>
+        )}
+
         {assignmentError && <p className="machine-error" role="alert">{assignmentError}</p>}
+        {deleteError && <p className="machine-error" role="alert">{deleteError}</p>}
         {visibleMachines.length === 0 ? (
           <p className="dashboard-empty">
             {machines.length === 0 ? 'No machines registered yet.' : 'No matching machines.'}
@@ -310,7 +452,7 @@ export default function MachineManagement({
                          <select
                            aria-label={`Area for ${machine.name}`}
                            value={machine.groupId || ''}
-                           disabled={assigningId !== null}
+                           disabled={assigningId !== null || saving}
                            onChange={(event) => assignMachine(machine, event.target.value)}
                          >
                            <option value="">Unassigned</option>
@@ -327,9 +469,29 @@ export default function MachineManagement({
                        </span>
                      )}
                     <div className="machine-actions">
-                      <button type="button" onClick={() => startEditing(machine)}>
+                      <button type="button" disabled={saving || assigningId !== null} onClick={() => startEditing(machine)}>
                         Rename
                       </button>
+                      {canDeleteMachines && (
+                        <button
+                          type="button"
+                          disabled={saving || assigningId !== null}
+                          onClick={() => changeArchiveStatus(machine, true)}
+                        >
+                          Archive
+                        </button>
+                      )}
+
+                      {canDeleteMachines && (
+                        <button
+                          type="button"
+                          disabled={saving || assigningId !== null}
+                          aria-label={'Delete ' + machine.name}
+                          onClick={() => handleDelete(machine)}
+                        >
+                          Delete
+                        </button>
+                      )}
                       <button
                         type="button"
                         aria-pressed={selectedId === machine._id}
@@ -368,6 +530,66 @@ export default function MachineManagement({
           </button>
         </form>
         {formError && <p className="machine-error" role="alert">{formError}</p>}
+      </section>
+
+      <section className="app-view-card machine-section">
+        <h3>Archived Machines ({archivedMachines.length})</h3>
+
+        <p>
+          Archived equipment is inactive. Its maintenance
+          history and work orders are preserved.
+        </p>
+
+        {archivedMachines.length === 0 ? (
+          <p className="dashboard-empty">No archived machines.</p>
+        ) : (
+          <ul className="machine-list">
+            {archivedMachines.map(machine => (
+              <li
+                key={machine._id}
+                style={{
+                  display: 'flex',
+                  flexWrap: 'wrap',
+                  alignItems: 'center',
+                  gap: 12,
+                  padding: '12px 0',
+                }}
+              >
+                <div style={{ flex: '1 1 180px', minWidth: 0 }}>
+                  <strong>{machine.name}</strong>
+                  <p>Archived: {displayDate(machine.archivedAt)}</p>
+                  <p>
+                    {groupLookup[String(machine.groupId)]?.name || 'Unassigned'}
+                  </p>
+                </div>
+
+                <div className="machine-actions">
+                  {canDeleteMachines && (
+                    <button
+                      type="button"
+                      disabled={saving || assigningId !== null}
+                      onClick={() => changeArchiveStatus(machine, false)}
+                    >
+                      Restore
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    aria-pressed={selectedId === machine._id}
+                    onClick={() => setSelectedId(
+                      selectedId === machine._id ? null : machine._id
+                    )}
+                  >
+                    {selectedId === machine._id
+                      ? 'Hide history'
+                      : 'View history'}
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
 
       {selectedMachine && (

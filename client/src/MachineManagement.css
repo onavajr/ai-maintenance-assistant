@@ -48,3 +48,87 @@
   .machine-actions { width: 100%; margin-left: 44px; }
   .machine-history li { flex-wrap: wrap; }
 }
+
+
+/* Responsive machine layout upgrade */
+
+.machine-management .machine-list > .machine-row {
+    display: grid;
+    grid-template-columns: 36px minmax(0, 1fr);
+    align-items: center;
+    gap: 12px;
+    padding: 18px 0;
+    min-width: 0;
+}
+
+.machine-management .machine-row > .dashboard-machine-icon {
+    grid-column: 1;
+    grid-row: 1;
+}
+
+.machine-management .machine-row > .machine-name {
+    grid-column: 2;
+    grid-row: 1;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+    font-size: 16px;
+    line-height: 1.5;
+    white-space: normal;
+    word-break: normal;
+    overflow-wrap: anywhere;
+}
+
+.machine-management .machine-row > .machine-area-picker {
+    grid-column: 2;
+    width: 100%;
+    min-width: 0;
+    max-width: none;
+}
+
+.machine-management .machine-area-picker select {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+}
+
+.machine-management .machine-row > .equipment-group-kind {
+    grid-column: 2;
+}
+
+.machine-management .machine-row > .machine-actions {
+    grid-column: 2;
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-start;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    min-width: 0;
+}
+
+.machine-management .machine-actions > button {
+    flex: 0 0 auto;
+    width: auto;
+    padding: 9px 12px;
+    white-space: normal;
+    word-break: normal;
+    max-width: 100%;
+}
+
+.machine-management .machine-row > .machine-inline-edit {
+    grid-column: 1 / -1;
+    min-width: 0;
+}
+
+@media (max-width: 600px) {
+    .machine-management .machine-row > .machine-area-picker,
+    .machine-management .machine-row > .machine-actions {
+        grid-column: 1 / -1;
+    }
+
+    .machine-management .machine-actions > button {
+        flex: 1 1 120px;
+    }
+}
