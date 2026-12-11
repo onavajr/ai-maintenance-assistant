@@ -1,0 +1,186 @@
+
+.equipment-nodes {
+  margin-top: 24px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: 10px;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.equipment-nodes label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.equipment-nodes input,
+.equipment-nodes select {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  box-sizing: border-box;
+  padding: 10px;
+  font-size: 16px;
+  color: var(--text-primary);
+  background: var(--input-bg);
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.en-list {
+  display: grid;
+  gap: 6px;
+  margin: 16px 0;
+  max-height: 420px;
+  overflow-y: auto;
+}
+
+.en-row {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.en-row small {
+  display: block;
+  color: var(--text-secondary);
+}
+
+.equipment-nodes button {
+  min-height: 44px;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.en-toggle {
+  width: 44px;
+  padding: 0;
+}
+
+.en-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: 12px;
+  margin-top: 20px;
+}
+
+.en-form h4,
+.en-form button {
+  grid-column: 1 / -1;
+}
+
+@media (max-width: 650px) {
+  .equipment-nodes {
+    padding: 10px;
+  }
+
+  .en-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+
+/* Unified equipment hierarchy */
+
+.equipment-groups .equipment-group-list {
+  max-height: none;
+  overflow: visible;
+  min-width: 0;
+}
+
+.en-direct-machines {
+  grid-column: 1 / -1;
+  padding-inline-start: 12px;
+  min-width: 0;
+}
+
+.en-machine-branches {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.equipment-nodes.en-machine-branch {
+  margin-top: 4px;
+  padding: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.equipment-group-list .en-machine-heading {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  text-align: left;
+}
+
+.en-machine-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.en-machine-title small {
+  display: block;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.en-unassigned {
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: 8px;
+}
+
+.en-unassigned summary {
+  cursor: pointer;
+  min-height: 44px;
+  padding: 10px;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+}
+
+.en-group-row > button {
+  min-height: 44px;
+}
+
+.equipment-group-list .en-toggle {
+  width: 44px;
+  justify-content: center;
+}
+
+.en-machine-branch .en-form {
+  min-width: 0;
+}
+
+@media (max-width: 650px) {
+  .equipment-group-list .en-group-row {
+    grid-template-columns:
+      44px minmax(0, 1fr) !important;
+  }
+
+  .en-group-row > .en-area-action {
+    grid-column: 2;
+  }
+
+  .en-direct-machines {
+    padding-inline-start: 4px;
+  }
+
+  .en-machine-branch .en-form {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

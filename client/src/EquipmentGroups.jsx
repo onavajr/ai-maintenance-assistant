@@ -1,3 +1,4 @@
+import { MachineBranches } from './EquipmentNodes'
 import { useState } from 'react'
 import { flattenEquipmentGroups, machineBelongsToGroup } from './equipmentGroupUtils'
 import './EquipmentGroups.css'
@@ -25,13 +26,17 @@ export default function EquipmentGroups({
   const [saving, setSaving] = useState(false)
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
-  const [collapsedIds, setCollapsedIds] = useState([])
+  const [expandedIds, setExpandedIds] = useState([])
   const flatGroups = flattenEquipmentGroups(groups)
-  const visibleGroups = flattenEquipmentGroups(groups, new Set(collapsedIds))
+  const visibleGroups = flattenEquipmentGroups(groups, new Set(
+        groups
+          .map(group => String(group._id))
+          .filter(id => !expandedIds.includes(id))
+      ))
   const parentIds = new Set(groups.filter(group => group.parentId).map(group => String(group.parentId)))
 
   function toggleGroup(id) {
-    setCollapsedIds(previous => previous.includes(id)
+    setExpandedIds(previous => previous.includes(id)
       ? previous.filter(value => value !== id)
       : [...previous, id])
   }
@@ -225,32 +230,59 @@ export default function EquipmentGroups({
       <p>Organize different machines by line, cage, or another work area. Existing machines remain unassigned until you choose an area.</p>
       <div className="equipment-group-list" aria-label="Filter machines by area">
         <button type="button" aria-pressed={selectedGroup === 'all'} onClick={() => onSelect('all')}>
-          All Machines ({machines.length})
+          All Machines ({machines.filter(
+            machine => !machine.archivedAt
+          ).length} active, {machines.filter(
+            machine => machine.archivedAt
+          ).length} archived)
         </button>
         <button type="button" aria-pressed={selectedGroup === 'unassigned'} onClick={() => onSelect('unassigned')}>
           Unassigned ({unassignedCount})
         </button>
+        <details className="en-unassigned">
+          <summary>
+            Expand unassigned tools ({unassignedCount})
+          </summary>
+
+          <MachineBranches
+            machines={machines.filter(machine => !machine.groupId)}
+            token={token}
+            onSessionExpired={onSessionExpired}
+          />
+        </details>
+
         {visibleGroups.map(({ group, depth }) => {
           const id = String(group._id)
-          const hasChildren = parentIds.has(id)
-          const expanded = !collapsedIds.includes(id)
+          const directMachines = machines.filter(machine =>
+            String(machine.groupId || '') === id
+          )
 
-          const count = machines.filter(machine =>
+          const hasChildren =
+            parentIds.has(id) || directMachines.length > 0
+          const expanded = expandedIds.includes(id)
+
+          const areaMachines = machines.filter(machine =>
             machineBelongsToGroup(machine.groupId, id, lookup)
+          )
+
+          const count = areaMachines.filter(
+            machine => !machine.archivedAt
           ).length
 
+          const archivedCount = areaMachines.length - count
+
           return (
-            <div key={id} style={{
+            <div key={id} className="en-group-row" style={{
               display: 'grid',
-              gridTemplateColumns: '36px minmax(0, 1fr)' +
+              gridTemplateColumns: '44px minmax(0, 1fr)' +
                 (canManage ? ' auto' : '') +
                 (canDelete ? ' auto' : ''),
               gap: 4,
-              paddingLeft: Math.min(depth, 12) * 18,
+              paddingLeft: Math.min(depth, 5) * 10,
             }}>
               {hasChildren ? (
                 <button type="button"
-                  style={{ padding: 0, width: '36px', textAlign: 'center' }}
+                  style={{ padding: 0, width: '44px', textAlign: 'center' }}
                   aria-expanded={expanded}
                   aria-label={(expanded ? 'Collapse ' : 'Expand ') + group.name}
                   onClick={() => toggleGroup(id)}>
@@ -262,7 +294,9 @@ export default function EquipmentGroups({
                 style={{ minWidth: 0, textAlign: 'left', overflowWrap: 'anywhere' }}
                 aria-pressed={selectedGroup === id}
                 onClick={() => onSelect(id)}>
-                {group.name} <span className="equipment-group-kind">({group.kind})</span> — {count} machines
+                {group.name} <span className="equipment-group-kind">({group.kind})</span> — {count} active tools
+                 {archivedCount > 0 &&
+                   ' / ' + archivedCount + ' archived'}
               </button>
 
               {canManage && (
@@ -270,6 +304,7 @@ export default function EquipmentGroups({
                   type="button"
                   disabled={saving}
                   style={{ width: 'auto', padding: '8px' }}
+                  className="en-area-action"
                   onClick={() => startEditing(group)}
                 >
                   Edit
@@ -281,6 +316,7 @@ export default function EquipmentGroups({
                   type="button"
                   disabled={saving}
                   style={{ width: 'auto', padding: '8px' }}
+                  className="en-area-action"
                   onClick={() => openDelete(group)}
                 >
                   Delete
@@ -396,6 +432,16 @@ export default function EquipmentGroups({
                   </button>
                 </form>
               )}
+
+              {expanded && directMachines.length > 0 && (
+                <div className="en-direct-machines">
+                  <MachineBranches
+                    machines={directMachines}
+                    token={token}
+                    onSessionExpired={onSessionExpired}
+                  />
+                </div>
+              )}
             </div>
           )
         })}
@@ -463,6 +509,8 @@ export default function EquipmentGroups({
           </button>
         </form>
       )}
+
+
       {message && <p role="status" className="equipment-group-success">{message}</p>}
       {error && <p role="alert" className="machine-error">{error}</p>}
     </section>

@@ -34,6 +34,8 @@ const requireRole = require("./middleware/requireRole");
 const requireCompany = require("./middleware/requireCompany");
 const workOrderRoutes = require("./routes/workOrderRoutes");
 const equipmentGroupRoutes = require("./routes/equipmentGroupRoutes");
+const equipmentNodeRoutes = require("./routes/equipmentNodeRoutes");
+const EquipmentNode = require("./models/EquipmentNode");
 
 
 const app = express();
@@ -43,6 +45,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth);
 app.use("/api/work-orders", workOrderRoutes);
 app.use("/api", equipmentGroupRoutes);
+app.use("/api", equipmentNodeRoutes);
 
 app.get('/', (req, res) => {
     res.send("AI assistance backend running");
@@ -323,6 +326,20 @@ app.delete("/api/machines/:id",
                     throw error;
                 }
 
+                const hasEquipmentNodes = await EquipmentNode.exists({
+                    companyId,
+                    machineId: deleted._id
+                }).session(session);
+
+                if (hasEquipmentNodes) {
+                    const error = new Error(
+                        "Machine contains equipment nodes"
+                    );
+
+                    error.code = "MACHINE_HAS_EQUIPMENT";
+                    throw error;
+                }
+
                 return deleted;
             }
         );
@@ -340,6 +357,13 @@ app.delete("/api/machines/:id",
             return res.status(409).json({
                 message:
                     "Cannot delete a machine with existing work orders."
+            });
+        }
+
+        if (err.code === "MACHINE_HAS_EQUIPMENT") {
+            return res.status(409).json({
+                message:
+                    "Cannot delete a machine containing stations or components. Archive the machine instead."
             });
         }
 
