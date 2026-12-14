@@ -377,6 +377,253 @@ async function run() {
             null
         );
 
+
+        // EQUIPMENT LIFECYCLE TESTS
+
+        const nodePath = node =>
+            endpoint(machineA) + "/" + node._id;
+
+        // Verify permissions.
+
+        const adminHierarchy = await expect(
+            "Admin can manage equipment",
+            200, "GET", endpoint(machineA), admin
+        );
+
+        assert.equal(adminHierarchy.canManage, true);
+        assert.equal(adminHierarchy.canDelete, true);
+
+        const managerHierarchy = await expect(
+            "Manager can manage equipment",
+            200, "GET", endpoint(machineA), manager
+        );
+
+        assert.equal(managerHierarchy.canManage, true);
+        assert.equal(managerHierarchy.canDelete, false);
+        assert.equal(hierarchy.canDelete, false);
+
+        // Rename equipment.
+
+        await expect(
+            "Manager can rename equipment",
+            200, "PATCH", nodePath(station), manager,
+            { name: "Cobra Updated" }
+        );
+
+        assert.equal(
+            (await EquipmentNode.findById(station._id)).name,
+            "Cobra Updated"
+        );
+
+        // Reject unauthorized changes.
+
+        await expect(
+            "Unauthenticated editing blocked",
+            401, "PATCH", nodePath(station), null,
+            { name: "Unauthorized" }
+        );
+
+        await expect(
+            "Technician cannot edit equipment",
+            403, "PATCH", nodePath(station), technician,
+            { name: "Unauthorized" }
+        );
+
+        await expect(
+            "Technician cannot archive equipment",
+            403, "PATCH", nodePath(station), technician,
+            { archived: true }
+        );
+
+        await expect(
+            "Cross-company editing blocked",
+            404, "PATCH", nodePath(station), foreignAdmin,
+            { name: "Unauthorized" }
+        );
+
+        await expect(
+            "Cross-company deletion blocked",
+            404, "DELETE", nodePath(station), foreignAdmin
+        );
+
+        await expect(
+            "Equipment ownership override blocked",
+            400, "PATCH", nodePath(station), admin,
+            { companyId: companyB._id.toString() }
+        );
+
+        await expect(
+            "Manager cannot delete equipment",
+            403, "DELETE", nodePath(station), manager
+        );
+
+        await expect(
+            "Technician cannot delete equipment",
+            403, "DELETE", nodePath(station), technician
+        );
+
+        // Protect equipment containing children.
+
+        await expect(
+            "Station containing children protected",
+            409, "DELETE", nodePath(station), admin
+        );
+
+        await expect(
+            "Component containing children protected",
+            409, "DELETE", nodePath(motor), admin
+        );
+
+        assert.ok(
+            await EquipmentNode.findById(station._id)
+        );
+
+        assert.ok(
+            await EquipmentNode.findById(motor._id)
+        );
+
+        // Create disposable equipment for deletion testing.
+
+        const leaf = await expect(
+            "Create disposable component",
+            201, "POST", endpoint(machineA), admin,
+            {
+                name: "Disposable Component",
+                kind: "component"
+            }
+        );
+
+        await expect(
+            "Duplicate equipment rename blocked",
+            409, "PATCH", nodePath(leaf), admin,
+            { name: " Cobra Updated " }
+        );
+
+        await expect(
+            "Empty equipment name rejected",
+            400, "PATCH", nodePath(leaf), admin,
+            { name: " " }
+        );
+
+        await expect(
+            "Admin can delete empty component",
+            200, "DELETE", nodePath(leaf), admin
+        );
+
+        assert.equal(
+            await EquipmentNode.findById(leaf._id),
+            null
+        );
+
+        // Archive and restore equipment.
+
+        await expect(
+            "Archive subcomponent",
+            200, "PATCH", nodePath(bearing), admin,
+            { archived: true }
+        );
+
+        assert.ok(
+            (await EquipmentNode.findById(bearing._id)).archivedAt
+        );
+
+        await expect(
+            "Manager can archive station",
+            200, "PATCH", nodePath(station), manager,
+            { archived: true }
+        );
+
+        await expect(
+            "Editing archived equipment blocked",
+            409, "PATCH", nodePath(station), admin,
+            { name: "Archived Rename" }
+        );
+
+        await expect(
+            "Creation beneath archived ancestor blocked",
+            409, "POST", endpoint(machineA), admin,
+            {
+                name: "Blocked Child",
+                kind: "subcomponent",
+                parentId: motor._id
+            }
+        );
+
+        await expect(
+            "Restoration beneath archived ancestor blocked",
+            409, "PATCH", nodePath(bearing), admin,
+            { archived: false }
+        );
+
+        assert.equal(
+            await EquipmentNode.countDocuments({
+                machineId: machineA._id
+            }),
+            4
+        );
+
+        console.log("PASS: Archived equipment records preserved");
+
+        await expect(
+            "Restore station",
+            200, "PATCH", nodePath(station), admin,
+            { archived: false }
+        );
+
+        assert.equal(
+            (await EquipmentNode.findById(station._id)).archivedAt,
+            null
+        );
+
+        assert.ok(
+            (await EquipmentNode.findById(bearing._id)).archivedAt
+        );
+
+        console.log("PASS: Individual archive state preserved");
+
+        await expect(
+            "Restore subcomponent",
+            200, "PATCH", nodePath(bearing), admin,
+            { archived: false }
+        );
+
+        assert.equal(
+            (await EquipmentNode.findById(bearing._id)).archivedAt,
+            null
+        );
+
+        // Protect existing maintenance history.
+
+        const protectedNode = await expect(
+            "Create equipment on machine with history",
+            201, "POST", endpoint(historyMachine), admin,
+            {
+                name: "Protected Component",
+                kind: "component"
+            }
+        );
+
+        await expect(
+            "Equipment with maintenance history protected",
+            409, "DELETE",
+            endpoint(historyMachine) + "/" + protectedNode._id,
+            admin
+        );
+
+        assert.ok(
+            await EquipmentNode.findById(protectedNode._id)
+        );
+
+        assert.ok(
+            await WorkOrder.exists({
+                machine: historyMachine._id
+            })
+        );
+
+        console.log("PASS: Maintenance history preserved");
+
+        console.log("PASS: Equipment lifecycle tests completed");
+
         // TEST 13: Concurrent creation and deletion.
 
         const raceMachine = await makeMachine(companyA);

@@ -18,7 +18,9 @@ function NodeManager({ machine, token, onSessionExpired }) {
   const [revision, setRevision] = useState(0)
   const [name, setName] = useState('')
   const [kind, setKind] = useState('station')
-  const [parentId, setParentId] = useState('')
+  const [parentId, setParentId] = useState(null)
+  const [editingId, setEditingId] = useState(null)
+  const [editName, setEditName] = useState('')
   const [expandedNodeIds, setExpandedNodeIds] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -71,6 +73,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
   const nodes = data?.nodes || []
   const archived = Boolean(machine.archivedAt || data?.archived)
   const canManage = Boolean(data?.canManage && !archived)
+  const canDelete = Boolean(data?.canDelete && canManage)
 
   const rows = []
   const children = new Map()
@@ -86,7 +89,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
     .reverse()
     .map(node => ({
       node, depth: 0, visible: true,
-      active: true, path: '',
+      active: !archived, path: '',
     }))
 
   while (stack.length) {
@@ -103,6 +106,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
 
     rows.push({
       ...row, active, label, expanded,
+      ancestorsActive: row.active,
       hasChildren: nested.length > 0,
     })
 
@@ -117,15 +121,47 @@ function NodeManager({ machine, token, onSessionExpired }) {
     }
   }
 
-  const rootAllowed = allowedParents[kind].includes('machine')
-
-  const parents = rows.filter(row =>
-    row.active && allowedParents[kind].includes(row.node.kind)
+  const parentRow = rows.find(row =>
+    String(row.node._id) === parentId
   )
 
-  const parentValid = parentId
-    ? parents.some(row => String(row.node._id) === parentId)
-    : rootAllowed
+  const parentType = parentId === ''
+    ? 'machine'
+    : parentRow?.node.kind
+
+  const allowedKinds = Object.keys(allowedParents)
+    .filter(type => allowedParents[type].includes(parentType))
+
+  const parentValid =
+    parentId !== null &&
+    allowedKinds.includes(kind) &&
+    (parentId === '' || Boolean(parentRow?.active))
+
+  function openAddEquipment(parent) {
+    if (!canManage || busy) return
+
+    const type = parent ? parent.kind : 'machine'
+
+    const choices = Object.keys(allowedParents)
+      .filter(value => allowedParents[value].includes(type))
+
+    if (!choices.length) return
+
+    setEditingId(null)
+    setParentId(parent ? String(parent._id) : '')
+    setKind(choices[0])
+    setName('')
+    setError('')
+    setMessage('')
+  }
+
+  function cancelAddEquipment() {
+    if (busy) return
+
+    setParentId(null)
+    setName('')
+    setError('')
+  }
 
   async function createNode(event) {
     event.preventDefault()
@@ -161,6 +197,15 @@ function NodeManager({ machine, token, onSessionExpired }) {
         throw new Error(created.message || 'Unable to add equipment')
       }
 
+      if (parentId) {
+        setExpandedNodeIds(previous =>
+          previous.includes(parentId)
+            ? previous
+            : [...previous, parentId]
+        )
+      }
+
+      setParentId(null)
       setName('')
       setMessage(created.name + ' added successfully.')
       setRevision(previous => previous + 1)
@@ -171,9 +216,166 @@ function NodeManager({ machine, token, onSessionExpired }) {
     }
   }
 
+  function startEditingNode(row) {
+    if (!canManage || busy || !row.active) return
+
+    setParentId(null)
+    setEditingId(String(row.node._id))
+    setEditName(row.node.name)
+    setError('')
+    setMessage('')
+  }
+
+  async function mutateNode(row, action) {
+    if (!canManage || busy) return
+    if (action === 'delete' && !canDelete) return
+    if (action === 'rename' && !editName.trim()) return
+
+    if (action === 'delete' && !window.confirm(
+      'Permanently delete "' + row.node.name +
+      '"? This cannot be undone.'
+    )) return
+
+    if (action === 'archive' && !window.confirm(
+      'Archive "' + row.node.name +
+      '" and make its descendants inactive?'
+    )) return
+
+    setBusy(true)
+    setError('')
+    setMessage('')
+    setParentId(null)
+
+    const method = action === 'delete'
+      ? 'DELETE'
+      : 'PATCH'
+
+    const body = action === 'rename'
+      ? { name: editName.trim() }
+      : { archived: action === 'archive' }
+
+    try {
+      const response = await fetch(
+        endpoint + '/' + encodeURIComponent(row.node._id),
+        {
+          method,
+          headers: {
+            Authorization: 'Bearer ' + token,
+            'Content-Type': 'application/json',
+          },
+          ...(method === 'PATCH'
+            ? { body: JSON.stringify(body) }
+            : {}),
+        }
+      )
+
+      if (response.status === 401) {
+        onSessionExpired()
+        return
+      }
+
+      const updated = await response.json()
+
+      if (!response.ok) {
+        throw new Error(
+          updated.message || 'Unable to update equipment'
+        )
+      }
+
+      setEditingId(null)
+      setEditName('')
+      setMessage('Equipment updated successfully.')
+      setRevision(previous => previous + 1)
+
+    } catch (err) {
+      setError(err.message)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function renderAddForm() {
+    if (!canManage || parentId === null) return null
+
+    return (
+      <form className="en-form en-inline-add"
+        onSubmit={createNode}>
+
+        <h4>
+          Add to {parentRow?.node.name || machine.name}
+        </h4>
+
+        <label>
+          Equipment name
+          <input
+            value={name}
+            maxLength={100}
+            placeholder="Enter equipment name"
+            required
+            disabled={busy}
+            onChange={event => setName(event.target.value)}
+          />
+        </label>
+
+        <label>
+          Equipment type
+          <select
+            value={kind}
+            disabled={busy}
+            onChange={event => setKind(event.target.value)}
+          >
+            {allowedKinds.map(value => (
+              <option key={value} value={value}>
+                {types[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {error && (
+          <p className="machine-error" role="alert">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={busy || !parentValid || !name.trim()}
+        >
+          {busy ? 'Saving...' : 'Add ' + types[kind]}
+        </button>
+
+        <button
+          type="button"
+          disabled={busy}
+          onClick={cancelAddEquipment}
+        >
+          Cancel
+        </button>
+
+      </form>
+    )
+  }
+
   return (
     <div className="en-tree">
-      <h4>{machine.name}</h4>
+      <div className="en-heading-actions">
+        <h4>{machine.name}</h4>
+
+        {canManage && (
+          <button
+            type="button"
+            className="en-quick-add"
+            disabled={busy}
+            aria-label={'Add equipment to ' + machine.name}
+            onClick={() => openAddEquipment(null)}
+          >
+            + Add
+          </button>
+        )}
+      </div>
+
+      {parentId === '' && renderAddForm()}
 
       {archived && <p>Archived machine — read only.</p>}
 
@@ -226,9 +428,105 @@ function NodeManager({ machine, token, onSessionExpired }) {
                     <strong>{row.node.name}</strong>
                     <small>
                       {types[row.node.kind]}
-                      {!row.active ? ' — Inactive' : ''}
+                      {row.node.archivedAt
+        ? ' — Archived'
+        : !row.active ? ' — Inactive' : ''}
                     </small>
                   </div>
+
+                  {canManage && (
+                    <div className="en-row-actions">
+
+                      {row.active && (
+                        <>
+                          <button type="button"
+                            disabled={busy}
+                            onClick={() => openAddEquipment(row.node)}>
+                            + Add
+                          </button>
+
+                          <button type="button"
+                            disabled={busy}
+                            onClick={() => startEditingNode(row)}>
+                            Edit
+                          </button>
+
+                          <button type="button"
+                            disabled={busy}
+                            onClick={() => mutateNode(row, 'archive')}>
+                            Archive
+                          </button>
+                        </>
+                      )}
+
+                      {row.node.archivedAt &&
+                        row.ancestorsActive && (
+                          <button type="button"
+                            disabled={busy}
+                            onClick={() => mutateNode(row, 'restore')}>
+                            Restore
+                          </button>
+                        )}
+
+                      {canDelete && (
+                        <button type="button"
+                          className="en-delete-button"
+                          disabled={busy || row.hasChildren}
+                          title={row.hasChildren
+                            ? 'Equipment contains children'
+                            : 'Permanently delete equipment'}
+                          onClick={() => mutateNode(row, 'delete')}>
+                          Delete
+                        </button>
+                      )}
+
+                      {canDelete && row.hasChildren && (
+                        <small>Delete blocked: contains children.</small>
+                      )}
+
+                    </div>
+                  )}
+
+                  {editingId === id && canManage && row.active && (
+                    <form
+                      className="en-form en-inline-add"
+                      onSubmit={event => {
+                        event.preventDefault()
+                        mutateNode(row, 'rename')
+                      }}
+                    >
+                      <h4>Edit {row.node.name}</h4>
+
+                      <label>
+                        Equipment name
+                        <input
+                          value={editName}
+                          maxLength={100}
+                          required
+                          disabled={busy}
+                          onChange={event =>
+                            setEditName(event.target.value)
+                          }
+                        />
+                      </label>
+
+                      <button type="submit"
+                        disabled={busy || !editName.trim()}>
+                        Save Changes
+                      </button>
+
+                      <button type="button"
+                        disabled={busy}
+                        onClick={() => {
+                          setEditingId(null)
+                          setError('')
+                        }}>
+                        Cancel
+                      </button>
+                    </form>
+                  )}
+
+                  {parentId === id && renderAddForm()}
                 </div>
               )
             })}
@@ -238,60 +536,15 @@ function NodeManager({ machine, token, onSessionExpired }) {
             <p role="alert">Some equipment has invalid parent relationships.</p>
           )}
 
-          {canManage && (
-            <form className="en-form" onSubmit={createNode}>
-              <h4>Add Equipment</h4>
 
-              <label>
-                Equipment name
-                <input value={name}
-                  placeholder="e.g. Cobra"
-                  maxLength={100}
-                  required
-                  disabled={busy}
-                  onChange={event => setName(event.target.value)} />
-              </label>
-
-              <label>
-                Equipment type
-                <select value={kind} disabled={busy}
-                  onChange={event => {
-                    setKind(event.target.value)
-                    setParentId('')
-                  }}>
-                  {Object.entries(types).map(([value, label]) => (
-                    <option key={value} value={value}>{label}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label>
-                Parent equipment
-                <select value={parentId}
-                  disabled={busy}
-                  required={!rootAllowed}
-                  onChange={event => setParentId(event.target.value)}>
-                  <option value="">
-                    {rootAllowed ? 'Machine / Tool' : 'Select parent'}
-                  </option>
-                  {parents.map(row => (
-                    <option key={row.node._id} value={row.node._id}>
-                      {row.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <button type="submit"
-                disabled={busy || !parentValid || !name.trim()}>
-                {busy ? 'Saving...' : '+ Add Equipment'}
-              </button>
-            </form>
-          )}
         </>
       )}
 
-      {error && <p className="machine-error" role="alert">{error}</p>}
+
+      {error && parentId === null && (
+        <p className="machine-error" role="alert">{error}</p>
+      )}
+
       {message && <p className="equipment-group-success" role="status">{message}</p>}
     </div>
   )
