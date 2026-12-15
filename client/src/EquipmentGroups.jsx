@@ -1,4 +1,4 @@
-import { MachineBranches } from './EquipmentNodes'
+import { MachineBranches, EquipmentIcon } from './EquipmentNodes'
 import { useState } from 'react'
 import { flattenEquipmentGroups, machineBelongsToGroup } from './equipmentGroupUtils'
 import './EquipmentGroups.css'
@@ -9,12 +9,51 @@ export default function EquipmentGroups({
   machines,
   canManage,
   canDelete = false,
+  machineControls,
   selectedGroup,
   onSelect,
   onAreasChanged,
   onSessionExpired,
 }) {
   const [newName, setNewName] = useState('')
+  const [stationDisplayIds, setStationDisplayIds] = useState(() => {
+    try {
+      const saved = JSON.parse(
+        localStorage.getItem('maintenance-station-display') || '[]'
+      )
+      return Array.isArray(saved)
+        ? saved.filter(id => typeof id === 'string')
+        : []
+    } catch {
+      return []
+    }
+  })
+
+  function toggleStationDisplay(group) {
+    if (!canManage || saving) return
+
+    const id = String(group._id)
+
+    const next = stationDisplayIds.includes(id)
+      ? stationDisplayIds.filter(value => value !== id)
+      : [...stationDisplayIds, id]
+
+    try {
+      localStorage.setItem(
+        'maintenance-station-display',
+        JSON.stringify(next)
+      )
+      setStationDisplayIds(next)
+      setMessage('Equipment display type updated.')
+      setError('')
+    } catch {
+      setError('Unable to save display preference.')
+    }
+  }
+  const [toolGroup, setToolGroup] = useState(null)
+  const [toolName, setToolName] = useState('')
+  const [toolError, setToolError] = useState('')
+  const [toolBusy, setToolBusy] = useState(false)
   const [editingGroup, setEditingGroup] = useState(null)
   const [deletingGroup, setDeletingGroup] = useState(null)
   const [deleteMode, setDeleteMode] = useState('empty')
@@ -42,6 +81,33 @@ export default function EquipmentGroups({
   }
   const lookup = Object.fromEntries(groups.map((group) => [String(group._id), group]))
   const unassignedCount = machines.filter((machine) => !machine.groupId).length
+
+  async function createTool(event, group) {
+    event.preventDefault()
+
+    if (!machineControls?.canManage ||
+      toolBusy || saving || machineControls.busy) return
+
+    setToolBusy(true)
+    setToolError('')
+
+    try {
+      const id = String(group._id)
+      const created = await machineControls.onAdd(toolName, id)
+
+      setExpandedIds(previous =>
+        previous.includes(id) ? previous : [...previous, id]
+      )
+
+      setToolGroup(null)
+      setToolName('')
+      setMessage(created.name + ' added under ' + group.name)
+    } catch (error) {
+      setToolError(error.message || 'Unable to add tool')
+    } finally {
+      setToolBusy(false)
+    }
+  }
 
   function startEditing(group) {
     setEditingGroup(group)
@@ -225,7 +291,7 @@ export default function EquipmentGroups({
   }
 
   return (
-    <section className="app-view-card machine-section equipment-groups">
+    <section className="app-view-card machine-section equipment-groups en-clean-tree">
       <h3>Equipment Hierarchy</h3>
       <p>Organize different machines by line, cage, or another work area. Existing machines remain unassigned until you choose an area.</p>
       <div className="equipment-group-list" aria-label="Filter machines by area">
@@ -244,7 +310,7 @@ export default function EquipmentGroups({
             Expand unassigned tools ({unassignedCount})
           </summary>
 
-          <MachineBranches
+          <MachineBranches machineControls={machineControls}
             machines={machines.filter(machine => !machine.groupId)}
             token={token}
             onSessionExpired={onSessionExpired}
@@ -253,6 +319,10 @@ export default function EquipmentGroups({
 
         {visibleGroups.map(({ group, depth }) => {
           const id = String(group._id)
+          const displayKind = stationDisplayIds.includes(id)
+            ? 'station'
+            : group.kind
+
           const directMachines = machines.filter(machine =>
             String(machine.groupId || '') === id
           )
@@ -274,53 +344,95 @@ export default function EquipmentGroups({
           return (
             <div key={id} className="en-group-row" style={{
               display: 'grid',
-              gridTemplateColumns: '44px minmax(0, 1fr)' +
-                (canManage ? ' auto' : '') +
-                (canDelete ? ' auto' : ''),
+              gridTemplateColumns: '28px minmax(0, 1fr)',
               gap: 4,
-              paddingLeft: Math.min(depth, 5) * 10,
+              '--en-depth': Math.min(depth, 5),
             }}>
               {hasChildren ? (
                 <button type="button"
-                  style={{ padding: 0, width: '44px', textAlign: 'center' }}
+                  className="en-clean-toggle"
                   aria-expanded={expanded}
                   aria-label={(expanded ? 'Collapse ' : 'Expand ') + group.name}
                   onClick={() => toggleGroup(id)}>
-                  {expanded ? '▾' : '▸'}
+                  <EquipmentIcon type={expanded ? 'down' : 'right'} />
                 </button>
               ) : <span aria-hidden="true" />}
 
               <button type="button"
-                style={{ minWidth: 0, textAlign: 'left', overflowWrap: 'anywhere' }}
+                className="en-area-heading"
                 aria-pressed={selectedGroup === id}
                 onClick={() => onSelect(id)}>
-                {group.name} <span className="equipment-group-kind">({group.kind})</span> — {count} active tools
-                 {archivedCount > 0 &&
-                   ' / ' + archivedCount + ' archived'}
+                 <EquipmentIcon type={displayKind} />
+                 <span className="en-clean-label">
+                   <strong>{group.name}</strong>
+                   <small>
+                     {({ line: 'Production line', cage: 'Cage', area: 'Area', station: 'Station' })[displayKind] || 'Area'}
+                     {' · '}{count} active {count === 1 ? 'tool' : 'tools'}
+                     {archivedCount > 0 && ' · ' + archivedCount + ' archived'}
+                   </small>
+                 </span>
               </button>
 
-              {canManage && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  style={{ width: 'auto', padding: '8px' }}
-                  className="en-area-action"
-                  onClick={() => startEditing(group)}
-                >
-                  Edit
-                </button>
-              )}
+              <div className="en-clean-actions">
+                {machineControls?.canManage && (
+                  <button type="button" disabled={toolBusy || saving || machineControls.busy}
+                    onClick={() => {
+                      setToolGroup(id)
+                      setToolName('')
+                      setToolError('')
+                      setEditingGroup(null)
+                      setDeletingGroup(null)
+                    }}>+ Add Tool</button>
+                )}
+                {canManage && (
+                  <button type="button" disabled={saving || toolBusy || machineControls?.busy}
+                    onClick={() => { setToolGroup(null); startEditing(group) }}>Edit</button>
+                )}
+                {canDelete && (
+                  <button type="button" className="en-delete-button"
+                    disabled={saving || toolBusy || machineControls?.busy}
+                    onClick={() => { setToolGroup(null); openDelete(group) }}>Delete</button>
+                )}
+              </div>
 
-              {canDelete && (
-                <button
-                  type="button"
-                  disabled={saving}
-                  style={{ width: 'auto', padding: '8px' }}
-                  className="en-area-action"
-                  onClick={() => openDelete(group)}
-                >
-                  Delete
-                </button>
+              {machineControls?.canManage && toolGroup === id && (
+                <form className="equipment-group-form"
+                  style={{ gridColumn: '1 / -1', minWidth: 0 }}
+                  onSubmit={event => createTool(event, group)}>
+
+                  <h4>Add Tool to {group.name}</h4>
+
+                  <label>
+                    Tool name
+                    <input
+                      value={toolName}
+                      maxLength={120}
+                      required
+                      disabled={toolBusy}
+                      onChange={event =>
+                        setToolName(event.target.value)
+                      }
+                    />
+                  </label>
+
+                  {toolError && (
+                    <p className="machine-error" role="alert">
+                      {toolError}
+                    </p>
+                  )}
+
+                  <button type="submit"
+                    disabled={toolBusy ||
+                      machineControls.busy || !toolName.trim()}>
+                    {toolBusy ? 'Saving...' : 'Add Tool'}
+                  </button>
+
+                  <button type="button"
+                    disabled={toolBusy}
+                    onClick={() => setToolGroup(null)}>
+                    Cancel
+                  </button>
+                </form>
               )}
 
               {canDelete && deletingGroup === id && (
@@ -435,7 +547,7 @@ export default function EquipmentGroups({
 
               {expanded && directMachines.length > 0 && (
                 <div className="en-direct-machines">
-                  <MachineBranches
+                  <MachineBranches machineControls={machineControls}
                     machines={directMachines}
                     token={token}
                     onSessionExpired={onSessionExpired}
@@ -449,6 +561,30 @@ export default function EquipmentGroups({
       {canManage && editingGroup && (
         <form className="equipment-group-form" onSubmit={renameGroup}>
           <h4>Edit {editingGroup.name}</h4>
+
+          <label>
+            Display type
+            <strong>
+              {stationDisplayIds.includes(String(editingGroup._id))
+                ? 'Station'
+                : 'Original equipment type'}
+            </strong>
+          </label>
+
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => toggleStationDisplay(editingGroup)}
+          >
+            {stationDisplayIds.includes(String(editingGroup._id))
+              ? 'Use Original Type'
+              : 'Display as Station'}
+          </button>
+
+          <small>
+            Changes the display label and icon only.
+            Existing equipment relationships are preserved.
+          </small>
           <label>
             Equipment name
             <input

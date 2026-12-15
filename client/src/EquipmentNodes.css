@@ -290,3 +290,112 @@
     flex: 1 1 90px;
   }
 }
+
+
+/* Clean, icon-based equipment hierarchy. Scoped to this view. */
+.equipment-groups.en-clean-tree .equipment-group-list {
+  display: flex; flex-direction: column; gap: 0; max-height: none;
+  min-width: 0; overflow: visible;
+}
+.en-clean-tree .en-group-row,
+.en-clean-tree .en-machine-branch,
+.en-clean-tree .en-row {
+  min-width: 0; margin: 0; border: 0; border-radius: 0;
+  background: transparent; box-shadow: none;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  padding-block: 10px;
+}
+.en-clean-tree .en-machine-branches,
+.en-clean-tree .en-direct-machines,
+.en-clean-tree .en-tree,
+.en-clean-tree .en-list {
+  min-width: 0; border: 0; border-radius: 0; background: transparent;
+  box-shadow: none; margin: 0; padding: 0; gap: 0;
+}
+.en-clean-tree .en-direct-machines { grid-column: 1 / -1; padding-inline-start: 12px; }
+.en-clean-tree .en-unassigned { margin-block: 8px; padding: 4px 0; border: 0; background: transparent; }
+.en-clean-tree .en-area-heading,
+.en-clean-tree .en-machine-heading,
+.en-clean-tree .en-node-heading {
+  display: flex; align-items: flex-start; justify-content: flex-start;
+  gap: 8px; width: 100%; min-width: 0; text-align: left;
+  padding: 7px 0; border: 0; background: transparent;
+  color: inherit; box-shadow: none; border-radius: 4px;
+}
+.en-clean-tree .en-area-heading[aria-pressed="true"] { background: color-mix(in srgb, #60a5fa 13%, transparent); }
+.en-clean-tree .en-clean-label { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; overflow-wrap: anywhere; }
+.en-clean-tree .en-clean-label strong { font-size: .95rem; line-height: 1.35; }
+.en-clean-tree .en-clean-label small { font-size: .8rem; line-height: 1.35; opacity: .78; font-weight: 400; }
+.en-clean-tree .en-icon { flex: 0 0 18px; margin-top: 2px; }
+.en-clean-tree .en-icon-machine { color: #60a5fa; }
+.en-clean-tree .en-icon-station { color: #22a06b; }
+.en-clean-tree .en-icon-component { color: #d97706; }
+.en-clean-tree .en-icon-subcomponent { color: #a78bfa; }
+.en-clean-tree .en-icon-line, .en-clean-tree .en-icon-area, .en-clean-tree .en-icon-cage { opacity: .8; }
+.en-clean-tree .en-clean-toggle, .en-clean-tree .en-toggle {
+  display: flex; justify-content: center; align-items: center;
+  width: 28px; min-width: 28px; min-height: 44px; padding: 0;
+  border: 0; background: transparent; color: inherit; box-shadow: none;
+}
+.en-clean-tree .en-row { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 4px; }
+.en-clean-tree .en-machine-branch .en-heading-actions > h4 { display: none; }
+.en-clean-tree .en-machine-branch .en-tree > p { font-size: .8rem; opacity: .85; margin: 6px 0; }
+.en-clean-tree .en-clean-actions,
+.en-clean-tree .en-row-actions {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end;
+  gap: 6px; min-width: 0; padding: 6px 0; grid-column: 1 / -1;
+}
+.en-clean-tree .en-clean-actions:empty { display: none; }
+.en-clean-tree .en-clean-actions button,
+.en-clean-tree .en-row-actions button {
+  width: auto; min-width: 0; max-width: 100%; min-height: 44px; flex: 0 1 auto;
+  padding: 8px 12px; font-size: .83rem; line-height: 1.25;
+  border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+  background: transparent; color: inherit; border-radius: 7px; box-shadow: none;
+  white-space: normal; overflow-wrap: anywhere;
+}
+.en-clean-tree .en-clean-actions button:hover:not(:disabled),
+.en-clean-tree .en-row-actions button:hover:not(:disabled) { background: color-mix(in srgb, currentColor 8%, transparent); }
+.en-clean-tree .en-delete-button { color: #e06a6a !important; }
+.en-clean-tree .en-row-actions small { flex: 1 0 100%; text-align: right; }
+.en-clean-tree .en-inline-add { min-width: 0; width: 100%; max-width: 100%; }
+.en-clean-tree button:focus-visible { outline: 2px solid #60a5fa; outline-offset: 2px; }
+@media (max-width: 650px) {
+  .en-clean-tree .en-direct-machines { padding-inline-start: 4px; }
+  .en-clean-tree .en-row, .en-clean-tree .en-group-row { padding-inline-start: 4px !important; }
+  .en-clean-tree .en-clean-actions, .en-clean-tree .en-row-actions { justify-content: flex-start; }
+  .en-clean-tree .en-clean-actions button, .en-clean-tree .en-row-actions button { flex: 0 1 auto; padding: 8px 10px; }
+}
+
+
+/* Improved hierarchy indentation */
+
+.en-clean-tree .en-group-row {
+  padding-inline-start:
+    calc(var(--en-depth, 0) * 40px) !important;
+}
+
+.en-clean-tree .en-direct-machines {
+  padding-inline-start: 40px;
+}
+
+.en-clean-tree .en-row {
+  padding-inline-start:
+    calc(40px + var(--en-depth, 0) * 40px) !important;
+}
+
+@media (max-width: 650px) {
+  .en-clean-tree .en-group-row {
+    padding-inline-start:
+      calc(var(--en-depth, 0) * 20px) !important;
+  }
+
+  .en-clean-tree .en-direct-machines {
+    padding-inline-start: 20px;
+  }
+
+  .en-clean-tree .en-row {
+    padding-inline-start:
+      calc(20px + var(--en-depth, 0) * 20px) !important;
+  }
+}

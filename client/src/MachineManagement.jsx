@@ -39,7 +39,9 @@ export default function MachineManagement({
     Boolean(token) && deletePermissionToken === token
   const [formError, setFormError] = useState('')
   const [groups, setGroups] = useState([])
-  const [canManageGroups, setCanManageGroups] = useState(false)
+  const [managePermissionToken, setManagePermissionToken] = useState(null)
+  const canManageGroups =
+    Boolean(token) && managePermissionToken === token
   const [groupRefresh, setGroupRefresh] = useState(0)
   const [selectedGroup, setSelectedGroup] = useState('all')
   const [groupError, setGroupError] = useState('')
@@ -81,7 +83,9 @@ export default function MachineManagement({
         if (!Array.isArray(data?.groups)) throw new Error('Unexpected equipment areas response')
         if (!controller.signal.aborted) {
           setGroups(data.groups)
-          setCanManageGroups(data.canManage === true)
+          setManagePermissionToken(
+            data.canManage === true ? token : null
+          )
           setDeletePermissionToken(
             data.canDeleteMachines === true ? token : null
           )
@@ -90,6 +94,7 @@ export default function MachineManagement({
       } catch (err) {
         if (!controller.signal.aborted) {
           setDeletePermissionToken(null)
+          setManagePermissionToken(null)
           setGroupError(err.message || 'Unable to load equipment areas')
         }
       }
@@ -201,6 +206,36 @@ export default function MachineManagement({
     }
   }
 
+  async function addToolToArea(rawName, groupId) {
+    if (!canManageGroups || saving || assigningId !== null) {
+      throw new Error('Machine management unavailable.')
+    }
+
+    const name = rawName.trim()
+
+    if (!name || name.length > 120) {
+      throw new Error('Enter a machine name of 1–120 characters.')
+    }
+
+    if (machines.some(item =>
+      item.name.toLowerCase() === name.toLowerCase()
+    )) {
+      throw new Error('A machine with that name already exists.')
+    }
+
+    setSaving(true)
+
+    try {
+      const created = await writeMachine(
+        '/api/machines', 'POST', name, groupId
+      )
+      onDataChanged()
+      return created
+    } finally {
+      setSaving(false)
+    }
+  }
+
   async function handleAdd(event) {
     event.preventDefault()
     const name = newName.trim()
@@ -289,6 +324,8 @@ export default function MachineManagement({
   }
 
   function startEditing(machine) {
+    if (!canManageGroups || saving ||
+      assigningId !== null || machine.archivedAt) return
     setEditingId(machine._id)
     setEditName(machine.name)
     setFormError('')
@@ -296,6 +333,9 @@ export default function MachineManagement({
 
   async function handleSave(event, machine) {
     event.preventDefault()
+
+    if (!canManageGroups || saving ||
+      assigningId !== null || machine.archivedAt) return
     const name = editName.trim()
     setFormError('')
 
@@ -372,6 +412,20 @@ export default function MachineManagement({
   return (
     <div className="machine-management">
       <EquipmentGroups canDelete={canDeleteMachines}
+        machineControls={{
+          canManage: canManageGroups,
+          canDelete: canDeleteMachines,
+          busy: saving || assigningId !== null,
+          editingId,
+          editName,
+          onEditName: setEditName,
+          onAdd: addToolToArea,
+          onEdit: startEditing,
+          onSave: handleSave,
+          onCancel: () => setEditingId(null),
+          onArchive: changeArchiveStatus,
+          onDelete: handleDelete,
+        }}
         token={token}
         groups={groups}
         machines={machines}
@@ -385,6 +439,12 @@ export default function MachineManagement({
         onSessionExpired={onSessionExpired}
       />
       {groupError && <p className="machine-error" role="alert">{groupError}</p>}
+      {(formError || deleteError || archiveError) && (
+        <p className="machine-error" role="alert">
+          {deleteError || archiveError || formError}
+        </p>
+      )}
+      {archiveMessage && <p role="status">{archiveMessage}</p>}
       <section className="app-view-card machine-section">
         <div className="machine-section-head">
           <div>
@@ -469,9 +529,13 @@ export default function MachineManagement({
                        </span>
                      )}
                     <div className="machine-actions">
-                      <button type="button" disabled={saving || assigningId !== null} onClick={() => startEditing(machine)}>
-                        Rename
-                      </button>
+                      {canManageGroups && (
+                        <button type="button"
+                          disabled={saving || assigningId !== null}
+                          onClick={() => startEditing(machine)}>
+                          Edit
+                        </button>
+                      )}
                       {canDeleteMachines && (
                         <button
                           type="button"
@@ -510,6 +574,7 @@ export default function MachineManagement({
         )}
       </section>
 
+      {canManageGroups && (
       <section className="app-view-card machine-section">
         <h3>Add Machine</h3>
         <p>Available to company administrators and managers. Permissions are enforced by the server.
@@ -531,6 +596,7 @@ export default function MachineManagement({
         </form>
         {formError && <p className="machine-error" role="alert">{formError}</p>}
       </section>
+      )}
 
       <section className="app-view-card machine-section">
         <h3>Archived Machines ({archivedMachines.length})</h3>

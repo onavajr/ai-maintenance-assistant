@@ -1,6 +1,29 @@
 import { useEffect, useState } from 'react'
 import './EquipmentNodes.css'
 
+export function EquipmentIcon({ type }) {
+  const paths = {
+    line: ['M3 7h18l-3-4H6L3 7Z', 'M3 11h18', 'M3 15h18', 'M6 19h12'],
+    cage: ['M4 4h16v16H4z', 'M9 4v16', 'M15 4v16'],
+    area: ['M3 7h7l2 2h9v11H3z'],
+    machine: ['M3 21V7h4v8l6-4v4l8-4v10H3Z', 'M7 18h2', 'M13 18h2', 'M17 18h2'],
+    station: ['M4 4h16v16H4z', 'M8 8h8v8H8z', 'M2 8h2', 'M2 16h2', 'M20 8h2', 'M20 16h2'],
+    component: ['M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8Z', 'M12 2v3', 'M12 19v3', 'M2 12h3', 'M19 12h3', 'm5 5 2 2', 'm17 17 2 2', 'm19 5-2 2', 'm7 17-2 2'],
+    subcomponent: ['M12 3 21 8v8l-9 5-9-5V8l9-5Z', 'm3 8 9 5 9-5', 'M12 13v8'],
+    right: ['m9 5 7 7-7 7'],
+    down: ['m5 9 7 7 7-7'],
+  }
+  return (
+    <svg className={'en-icon en-icon-' + type} viewBox="0 0 24 24"
+      width="18" height="18" fill="none" stroke="currentColor"
+      strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
+      aria-hidden="true" focusable="false">
+      {(paths[type] || paths.area).map(d => <path key={d} d={d} />)}
+    </svg>
+  )
+}
+
+
 const types = {
   station: 'Station',
   component: 'Component',
@@ -13,12 +36,12 @@ const allowedParents = {
   subcomponent: ['component', 'subcomponent'],
 }
 
-function NodeManager({ machine, token, onSessionExpired }) {
+function NodeManager({ machine, token, onSessionExpired, initialAdd = false, machineActions }) {
   const [result, setResult] = useState(null)
   const [revision, setRevision] = useState(0)
   const [name, setName] = useState('')
   const [kind, setKind] = useState('station')
-  const [parentId, setParentId] = useState(null)
+  const [parentId, setParentId] = useState(initialAdd ? '' : null)
   const [editingId, setEditingId] = useState(null)
   const [editName, setEditName] = useState('')
   const [expandedNodeIds, setExpandedNodeIds] = useState([])
@@ -359,7 +382,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
 
   return (
     <div className="en-tree">
-      <div className="en-heading-actions">
+      <div className="en-heading-actions en-clean-actions">
         <h4>{machine.name}</h4>
 
         {canManage && (
@@ -373,6 +396,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
             + Add
           </button>
         )}
+        {machineActions}
       </div>
 
       {parentId === '' && renderAddForm()}
@@ -409,7 +433,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
 
               return (
                 <div key={id} className="en-row"
-                  style={{ paddingInlineStart: Math.min(row.depth, 5) * 10 }}>
+                  style={{ '--en-depth': Math.min(row.depth, 5) }}>
                   {row.hasChildren ? (
                     <button type="button"
                       className="en-toggle"
@@ -420,11 +444,13 @@ function NodeManager({ machine, token, onSessionExpired }) {
                           ? old.filter(value => value !== id)
                           : [...old, id]
                       )}>
-                      {row.expanded ? '▾' : '▸'}
+                      <EquipmentIcon type={row.expanded ? 'down' : 'right'} />
                     </button>
                   ) : <span />}
 
-                  <div>
+                  <div className="en-node-heading">
+                    <EquipmentIcon type={row.node.kind} />
+                    <span className="en-clean-label">
                     <strong>{row.node.name}</strong>
                     <small>
                       {types[row.node.kind]}
@@ -432,6 +458,7 @@ function NodeManager({ machine, token, onSessionExpired }) {
         ? ' — Archived'
         : !row.active ? ' — Inactive' : ''}
                     </small>
+                    </span>
                   </div>
 
                   {canManage && (
@@ -596,46 +623,80 @@ export default function EquipmentNodes({
 }
 
 
-function MachineBranch({
-  machine, token, onSessionExpired,
-}) {
+function MachineBranch({ machine, token, onSessionExpired, machineControls }) {
   const [expanded, setExpanded] = useState(false)
+  const [initialAdd, setInitialAdd] = useState(false)
+  const actions = machineControls ? (
+    <>
+      {machineControls.canManage && !machine.archivedAt && (
+        <button type="button" disabled={machineControls.busy}
+          onClick={() => {
+            setInitialAdd(false)
+            setExpanded(true)
+            machineControls.onEdit(machine)
+          }}>Edit</button>
+      )}
+      {machineControls.canDelete && (
+        <>
+          <button type="button" disabled={machineControls.busy}
+            onClick={() => { setInitialAdd(false); machineControls.onArchive(machine, !machine.archivedAt) }}>
+            {machine.archivedAt ? 'Restore' : 'Archive'}
+          </button>
+          <button type="button" className="en-delete-button" disabled={machineControls.busy}
+            onClick={() => machineControls.onDelete(machine)}>Delete</button>
+        </>
+      )}
+    </>
+  ) : null
 
   return (
     <div className="equipment-nodes en-machine-branch">
-      <button
-        type="button"
-        className="en-machine-heading"
-        aria-expanded={expanded}
-        onClick={() => setExpanded(previous => !previous)}
-      >
-        <span aria-hidden="true">
-          {expanded ? '▾' : '▸'}
-        </span>
-
-        <span className="en-machine-title">
+      <button type="button" className="en-machine-heading" aria-expanded={expanded}
+        onClick={() => { setInitialAdd(false); setExpanded(value => !value) }}>
+        <EquipmentIcon type={expanded ? 'down' : 'right'} />
+        <EquipmentIcon type="machine" />
+        <span className="en-machine-title en-clean-label">
           <strong>{machine.name}</strong>
-          <small>
-            Tool / Machine
-            {machine.archivedAt ? ' — Archived' : ''}
-          </small>
+          <small>Tool / Machine{machine.archivedAt ? ' — Archived' : ''}</small>
         </span>
       </button>
 
+      {!expanded && machineControls && (
+        <div className="en-clean-actions">
+          {machineControls.canManage && !machine.archivedAt && (
+            <button type="button" disabled={machineControls.busy}
+              onClick={() => { setInitialAdd(true); setExpanded(true) }}>+ Add</button>
+          )}
+          {actions}
+        </div>
+      )}
+
+      {expanded && machineControls?.canManage && !machine.archivedAt &&
+        machineControls.editingId === machine._id && (
+          <form className="en-form en-inline-add"
+            onSubmit={event => machineControls.onSave(event, machine)}>
+            <h4>Edit {machine.name}</h4>
+            <label>Machine name
+              <input value={machineControls.editName} maxLength={120} required
+                disabled={machineControls.busy}
+                onChange={event => machineControls.onEditName(event.target.value)} />
+            </label>
+            <button type="submit" disabled={machineControls.busy || !machineControls.editName.trim()}>Save Changes</button>
+            <button type="button" disabled={machineControls.busy} onClick={machineControls.onCancel}>Cancel</button>
+          </form>
+        )}
+
       {expanded && (
-        <NodeManager
-          key={token + ':' + machine._id}
-          machine={machine}
-          token={token}
-          onSessionExpired={onSessionExpired}
-        />
+        <NodeManager key={token + ':' + machine._id + ':' + Boolean(machine.archivedAt)}
+          machine={machine} token={token} onSessionExpired={onSessionExpired}
+          initialAdd={initialAdd} machineActions={actions} />
       )}
     </div>
   )
 }
 
 export function MachineBranches({
-  machines, token, onSessionExpired,
+  machines, token, onSessionExpired, machineControls,
 }) {
   const sorted = [...machines].sort(
     (a, b) => a.name.localeCompare(b.name)
@@ -649,6 +710,7 @@ export function MachineBranches({
 
       {sorted.map(machine => (
         <MachineBranch
+          machineControls={machineControls}
           key={token + ':' + machine._id}
           machine={machine}
           token={token}

@@ -1,0 +1,33 @@
+/* Maintenance Assistant Industrial Background - direct layout background */
+
+:root[data-theme="dark"] #root > .dashboard-layout,
+:root[data-theme="dark"] #root > .login-layout {
+  background-color: #0b111c;
+  background-image: linear-gradient(rgba(11, 17, 28, 0.4), rgba(11, 17, 28, 0.4)), url('./assets/maintenance-factory-background.webp');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+:root[data-theme="dark"] #root > .dashboard-layout > .app-shell,
+:root[data-theme="dark"] #root > .dashboard-layout > .app-shell > .dashboard-content {
+  background: transparent;
+}
+
+@media (prefers-color-scheme: dark) {
+
+:root:not([data-theme]) #root > .dashboard-layout,
+:root:not([data-theme]) #root > .login-layout {
+  background-color: #0b111c;
+  background-image: linear-gradient(rgba(11, 17, 28, 0.4), rgba(11, 17, 28, 0.4)), url('./assets/maintenance-factory-background.webp');
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+  background-attachment: fixed;
+}
+:root:not([data-theme]) #root > .dashboard-layout > .app-shell,
+:root:not([data-theme]) #root > .dashboard-layout > .app-shell > .dashboard-content {
+  background: transparent;
+}
+
+}

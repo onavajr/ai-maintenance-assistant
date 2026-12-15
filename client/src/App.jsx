@@ -9,6 +9,7 @@ import WorkOrderManagement from './WorkOrderManagement'
 import './WorkOrderManagement.css'
 import './Login.css'
 import './Dashboard.css'
+import './IndustrialBackground.css'
 
 const appearanceOptions = [
   { value: 'light', symbol: '☀', label: 'Light mode' },
