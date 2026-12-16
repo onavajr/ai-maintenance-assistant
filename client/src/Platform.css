@@ -1,0 +1,22 @@
+.platform-page { display: grid; gap: 16px; min-width: 0; color: var(--text-primary); }
+.platform-page h3,.platform-page h4,.platform-page h5,.platform-page p { margin: 0; }
+.platform-card { background: var(--surface-bg); color: var(--text-primary); border: 1px solid var(--border-color); border-radius: 12px; padding: 16px; display: grid; gap: 12px; min-width: 0; }
+.platform-grid { display: grid; grid-template-columns: repeat(auto-fit,minmax(155px,1fr)); gap: 12px; }
+.platform-grid strong { font-size: 1.5rem; overflow-wrap: anywhere; }
+.platform-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.platform-row h3,.platform-row h4 { margin-right: auto; }
+.platform-form { display: grid; gap: 10px; max-width: 100%; }
+.platform-form label { display: grid; gap: 5px; font-size: .9rem; }
+.platform-page input,.platform-page select,.platform-page textarea { border: 1px solid var(--border-color); color: var(--text-primary); background: var(--input-bg); padding: 10px; border-radius: 6px; font: inherit; width: 100%; min-width: 0; }
+.platform-page button { border: 1px solid var(--border-color); color: var(--text-primary); background: var(--input-bg); border-radius: 6px; padding: 8px 12px; cursor: pointer; font: inherit; }
+.platform-page button:hover:not(:disabled) { background: var(--accent-soft); }
+.platform-page button:disabled { cursor: not-allowed; color: var(--text-secondary); }
+.platform-scroll { overflow-x: auto; max-width: 100%; }
+.platform-scroll table { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
+.platform-scroll th,.platform-scroll td { padding: 10px; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.platform-error { color: var(--error-color); }
+.platform-chat { max-height: 65vh; overflow: auto; align-content: start; min-height: 180px; }
+.platform-message { background: var(--input-bg); border: 1px solid var(--border-color); border-radius: 8px; padding: 12px; display: grid; gap: 8px; overflow-wrap: anywhere; }
+.platform-message.user { background: var(--accent-soft); margin-left: min(10%, 48px); }
+.platform-message p { white-space: pre-wrap; line-height: 1.55; }
+@media(max-width: 600px){.platform-card {padding:12px}.platform-row button {min-height:40px}.platform-scroll table {min-width: 480px}}

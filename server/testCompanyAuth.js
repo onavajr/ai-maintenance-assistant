@@ -21,12 +21,12 @@ const token = jwt.sign({}, process.env.JWT_SECRET, {
 });
 
 async function testCompanyAuth(assignedCompanyId) {
-    User.findById = async () => ({
+    User.findById = () => ({ select: async () => ({
         _id: userId,
         role: "technician",
         isActive: true,
         companyId: assignedCompanyId
-    });
+    }) });
 
     const req = {
         headers: {

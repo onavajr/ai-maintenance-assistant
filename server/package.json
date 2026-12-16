@@ -4,8 +4,11 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node testPasswordService.js && node testAIUsage.js && node testCompanyModels.js && node testCompanyAuth.js && node testRequireCompany.js && node testMachineCompanyScope.js && node testMachineSearchRateLimit.js",
-    "test:integration": "node testMachineApiIsolation.js && node testMachineApiWriteIsolation.js && node testPartArchiveIsolation.js && node testInventoryApiReadIsolation.js && node testInventoryApiWriteIsolation.js && node testInventoryConcurrencyIsolated.js && node testInventoryApiRollbackIsolation.js && node testPartArchiveConcurrencyIsolated.js && node testPartArchiveWithdrawalFirstIsolated.js && node testSupplierApiIsolation.js && node testSupplierPartApiIsolation.js && node testSupplierArchiveUpdateFirstIsolated.js && node testWorkOrderApiIsolation.js && node testMachineSearchIsolation.js"
+    "test": "node testPlatformPolicy.js && node testEquipmentHierarchy.js && node testPasswordService.js && node testAIUsage.js && node testCompanyModels.js && node testCompanyAuth.js && node testRequireCompany.js && node testMachineCompanyScope.js && node testMachineSearchRateLimit.js && node testAssistantHttp.js",
+    "test:integration": "node testMachineApiIsolation.js && node testMachineApiWriteIsolation.js && node testPartArchiveIsolation.js && node testInventoryApiReadIsolation.js && node testInventoryApiWriteIsolation.js && node testInventoryConcurrencyIsolated.js && node testInventoryApiRollbackIsolation.js && node testPartArchiveConcurrencyIsolated.js && node testPartArchiveWithdrawalFirstIsolated.js && node testSupplierApiIsolation.js && node testSupplierPartApiIsolation.js && node testSupplierArchiveUpdateFirstIsolated.js && node testWorkOrderApiIsolation.js && node testMachineSearchIsolation.js && node testEquipmentGroupIsolation.js && node testEquipmentNodeIsolation.js && node testPlatformApiIsolation.js",
+    "test:platform": "node testPlatformPolicy.js && node testPlatformApiIsolation.js",
+    "test:assistant": "node testAssistantHttp.js",
+    "test:ai:live": "node testLiveAssistant.js"
   },
   "keywords": [],
   "author": "",

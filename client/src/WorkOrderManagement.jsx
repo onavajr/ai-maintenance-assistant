@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { useCompanyDirectory, useEquipmentTargets } from './releaseHooks'
 
 const statuses = {
   open: 'Open',
@@ -36,6 +37,13 @@ export default function WorkOrderManagement({
       ? selection.machine
       : null
   const machineId = selectedMachine ? String(selectedMachine._id) : ''
+  const directory = useCompanyDirectory(token, onSessionExpired)
+  const canManage = ['admin', 'manager'].includes(directory.session?.role)
+  const targets = useEquipmentTargets(token, machineId, onSessionExpired)
+  const [targetSelection, setTargetSelection] = useState(null)
+  const equipmentNode = targetSelection?.machineId === machineId ? targetSelection.id : ''
+  const [assignee, setAssignee] = useState('')
+  const [editOrder, setEditOrder] = useState(null)
   const [machineRequest, setMachineRequest] = useState({
     query: '',
     cursor: null,
@@ -554,16 +562,24 @@ export default function WorkOrderManagement({
       return
     }
 
+    if (equipmentNode && !targets.items.some(node => node.id === equipmentNode)) {
+      setError('Select an available equipment target again.')
+      return
+    }
     setBusy(true)
     try {
       await submitRequest('/api/work-orders', 'POST', {
         machine: machineId,
+        equipmentNode: equipmentNode || null,
+        ...(canManage && assignee ? { assignedTo: assignee } : {}),
         title: title.trim(),
         description: description.trim(),
         priority,
       })
       setTitle('')
       setDescription('')
+      setAssignee('')
+      setTargetSelection(null)
       setSuccess('Work order created. Your dashboard is refreshing.')
       onDataChanged()
     } catch (err) {
@@ -571,6 +587,22 @@ export default function WorkOrderManagement({
     } finally {
       setBusy(false)
     }
+  }
+
+  async function saveOrderDetails(event) {
+    event.preventDefault()
+    setBusy(true)
+    setError('')
+    setSuccess('')
+    try {
+      const { id, ...details } = editOrder
+      await submitRequest(`/api/work-orders/${encodeURIComponent(id)}/details`, 'PATCH', { ...details, assignedTo: details.assignedTo || null })
+      setEditOrder(null)
+      setSuccess('Work order details updated.')
+      onDataChanged()
+    } catch (err) {
+      setError(err.message)
+    } finally { setBusy(false) }
   }
 
   async function changeStatus(orderId, nextStatus, notes) {
@@ -892,6 +924,23 @@ export default function WorkOrderManagement({
               </p>
             )}
 
+            {machineId && <>
+              <label htmlFor="wo-equipment-node">Exact equipment (optional)</label>
+              <select id="wo-equipment-node" value={equipmentNode} disabled={busy || targets.loading || Boolean(targets.error)} onChange={event => setTargetSelection({ machineId, id: event.target.value })}>
+                <option value="">Entire tool / machine</option>
+                {targets.items.map(node => <option key={node.id} value={node.id}>{node.label}</option>)}
+              </select>
+              {targets.loading && <p className="wo-hint">Loading equipment hierarchy…</p>}
+              {targets.error && <p className="wo-hint" role="alert">{targets.error} — machine-level work orders remain available.</p>}
+            </>}
+            {canManage && <>
+              <label htmlFor="wo-assignee">Assign employee (optional)</label>
+              <select id="wo-assignee" value={assignee} onChange={event => setAssignee(event.target.value)} disabled={busy || Boolean(directory.error)}>
+                <option value="">Unassigned</option>
+                {directory.employees.map(person => <option key={person._id} value={person._id}>{person.name} ({person.role})</option>)}
+              </select>
+            </>}
+            {directory.error && <p role="alert" className="wo-hint">{directory.error}</p>}
             <label htmlFor="wo-title">Problem / work order title</label>
             <input id="wo-title" value={title} onChange={(event) => setTitle(event.target.value)} maxLength={120} minLength={3} placeholder="Example: Conveyor belt tracking issue" required />
 
@@ -955,6 +1004,7 @@ export default function WorkOrderManagement({
             {visibleOrders.map((order) => {
               const linkedId = typeof order.machine === 'string' ? order.machine : order.machine?._id
               const isCompleted = order.status === 'completed'
+              const canUpdate = canManage || (directory.session && (String(order.assignedTo || '') === directory.session.id || (!order.assignedTo && String(order.createdBy) === directory.session.id)))
               return (
                 <li className="wo-order" key={order._id}>
                   <div className="wo-order-heading">
@@ -968,14 +1018,29 @@ export default function WorkOrderManagement({
                     {' · '}{readableDate(order.createdAt)}
                     {' · '}Priority: {priorities[order.priority] || order.priority}
                   </p>
+                  {order.equipmentPath?.length > 0 && <p className="wo-meta">Equipment at creation: {order.equipmentPath.join(' / ')}</p>}
+                  {canManage && <p className="wo-meta">Assigned to: {order.assignedTo ? directory.employees.find(person => String(person._id) === String(order.assignedTo))?.name || 'Inactive or unavailable employee' : 'Unassigned'}</p>}
                   <p className="wo-description">{order.description}</p>
+                  {!isCompleted && canManage && <div className="wo-actions"><button type="button" disabled={busy} onClick={() => setEditOrder({ id: order._id, title: order.title, description: order.description, priority: order.priority, assignedTo: order.assignedTo || '', expectedUpdatedAt: order.updatedAt })}>Edit details / assignment</button></div>}
+                  {!isCompleted && canManage && editOrder?.id === order._id && <form className="wo-form" onSubmit={saveOrderDetails}>
+                    <label>Title<input required minLength={3} maxLength={120} value={editOrder.title} onChange={event => setEditOrder({ ...editOrder, title: event.target.value })} /></label>
+                    <label>Description<textarea required maxLength={2000} value={editOrder.description} onChange={event => setEditOrder({ ...editOrder, description: event.target.value })} /></label>
+                    <label>Priority<select value={editOrder.priority} onChange={event => setEditOrder({ ...editOrder, priority: event.target.value })}>{Object.entries(priorities).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+                    <label>Assigned employee<select value={editOrder.assignedTo} onChange={event => setEditOrder({ ...editOrder, assignedTo: event.target.value })}>
+                      <option value="">Unassigned</option>
+                      {editOrder.assignedTo && !directory.employees.some(person => person._id === editOrder.assignedTo) && <option value={editOrder.assignedTo}>Inactive employee — select a replacement</option>}
+                      {directory.employees.map(person => <option key={person._id} value={person._id}>{person.name}</option>)}
+                    </select></label>
+                    <div className="wo-actions"><button type="submit" disabled={busy}>Save details</button><button type="button" disabled={busy} onClick={() => setEditOrder(null)}>Cancel</button></div>
+                  </form>}
+
                   {isCompleted && (
                     <div className="wo-resolution">
                       <strong>Resolution:</strong> {order.resolution || 'No resolution recorded'}
                       <p className="wo-meta">Completed: {readableDate(order.completedAt)}</p>
                     </div>
                   )}
-                  {!isCompleted && (
+                  {!isCompleted && canUpdate && (
                     <div className="wo-actions">
                       {['open', 'on_hold'].includes(order.status) && (
                         <button type="button" disabled={busy} onClick={() => changeStatus(order._id, 'in_progress')}>
@@ -996,7 +1061,7 @@ export default function WorkOrderManagement({
                       </button>
                     </div>
                   )}
-                  {!isCompleted && completionId === order._id && (
+                  {!isCompleted && canUpdate && completionId === order._id && (
                     <form className="wo-complete-form" onSubmit={(event) => {
                       event.preventDefault()
                       changeStatus(order._id, 'completed', resolution)

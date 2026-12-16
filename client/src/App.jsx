@@ -1,6 +1,10 @@
+import Assistant from './Assistant'
+import CompanyManagement from './CompanyManagement'
+import BillingManagement from './BillingManagement'
 
 import { useCallback, useEffect, useState } from 'react'
 import Analytics from './Analytics'
+import InventoryManagement from './InventoryManagement'
 import Navigation from './Navigation'
 import './Navigation.css'
 import MachineManagement from './MachineManagement'
@@ -68,6 +72,8 @@ const navigationSections = [
   { id: 'inventory', label: 'Inventory', icon: '▤', description: 'Spare parts management' },
   { id: 'analytics', label: 'Analytics', icon: '▥', description: 'Daily, weekly, monthly, and yearly trends' },
   { id: 'assistant', label: 'AI Assistant', icon: '✦', description: 'Troubleshooting assistance' },
+  { id: 'company', label: 'Company & Account', icon: '▣', description: 'Employee access and company settings' },
+  { id: 'billing', label: 'Subscription & Credits', icon: '◈', description: 'Plan and AI usage' },
 ]
 
 // Authenticated dashboard
@@ -353,23 +359,11 @@ function Dashboard({
               />
             )}
             {activePage === 'inventory' && (
-              <section className="app-view-card">
-                <h3>Inventory</h3>
-                <p className="dashboard-empty">
-                  Inventory interface is not built yet. Existing inventory
-                  backend records are unchanged.
-                </p>
-              </section>
+              <InventoryManagement token={token} onSessionExpired={onSessionExpired} workOrders={workOrders} />
             )}
-            {activePage === 'assistant' && (
-              <section className="app-view-card">
-                <h3>AI Assistant</h3>
-                <p className="dashboard-empty">
-                  The troubleshooting chat interface is not built yet.
-                  We will connect and test it in a later milestone.
-                </p>
-              </section>
-            )}
+            {activePage === 'assistant' && <Assistant token={token} machines={machines} onSessionExpired={onSessionExpired} />}
+            {activePage === 'company' && <CompanyManagement token={token} onSessionExpired={onSessionExpired} />}
+            {activePage === 'billing' && <BillingManagement token={token} onSessionExpired={onSessionExpired} />}
           </>
         )}
         </main>

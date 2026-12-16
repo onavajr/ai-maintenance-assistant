@@ -2,6 +2,7 @@ require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
 const Machine = require('./models/Machine');
+const WorkOrder = require('./models/WorkOrder');
 
 const createMachineSearchLimiters =
     require('./middleware/machineSearchRateLimit');
@@ -21,7 +22,6 @@ const {
 } = require('./services/machineSearchValidation');
 const EquipmentGroup = require('./models/EquipmentGroup');
 const withEquipmentGroup = require('./services/withEquipmentGroup');
-const getAIResponse = require('./services/aiService');
 const Part = require('./models/Part');
 const InventoryTransaction = require('./models/InventoryTransaction');
 const InventoryBalance = require('./models/InventoryBalance');
@@ -39,15 +39,32 @@ const EquipmentNode = require("./models/EquipmentNode");
 
 
 const app = express();
-
+app.disable('x-powered-by');
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'same-origin');
+    if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
+    next();
+});
+app.get('/healthz', (req, res) => {
+    const ready = mongoose.connection.readyState === 1;
+    return res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
+});
 app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth);
 app.use("/api/work-orders", workOrderRoutes);
 app.use("/api", equipmentGroupRoutes);
 app.use("/api", equipmentNodeRoutes);
+app.use("/api", require("./routes/equipmentClassificationRoutes"));
+app.use("/api", require("./routes/companyDirectoryRoutes"));
+app.use("/api", require("./routes/inventoryRestoreRoutes"));
+app.use("/api", require("./routes/companyAdminRoutes"));
+app.use("/api", require("./routes/assistantRoutes"));
 
-app.get('/', (req, res) => {
+app.get('/', (req, res, next) => {
+    if (process.env.MA_SERVE_CLIENT === 'true') return next();
     res.send("AI assistance backend running");
 })
 
@@ -292,7 +309,6 @@ app.delete("/api/machines/:id",
     requireCompany,
     async (req, res) => {
 
-    const WorkOrder = require("./models/WorkOrder");
     const machineId = req.params.id;
     const companyId = req.user.companyId;
 
@@ -418,38 +434,6 @@ app.patch("/api/machines/:id", requireRole("admin", "manager"), requireCompany, 
         });
     }
 });
-
-app.post("/api/chat", async (req, res) => {
-    try {
-        const message = req.body?.message;
-
-        if (typeof message !== "string" || !message.trim()) {
-            return res.status(400).json({
-                message: "A valid message is required"
-            });
-        }
-
-        if (message.length > 2000) {
-            return res.status(400).json({
-                message: "Message cannot exceed 2000 characters"
-            });
-        }
-
-        const aiResult = await getAIResponse(message);
-
-        res.json({
-            reply: aiResult.reply
-        });
-
-    } catch (err) {
-        res.status(500).json({
-            message: "Error processing chat",
-            error: err.message
-        });
-    }
-
-});
-
 
 app.post("/api/parts", requireRole("admin", "manager"), requireCompany, async (req, res) => {
     try {
@@ -646,6 +630,17 @@ app.delete(
 app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
 
     try {
+        const requestId = req.body?.requestId;
+        const workOrder = req.body?.workOrder ?? null;
+        if (requestId !== undefined && (typeof requestId !== 'string' || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId))) return res.status(400).json({ message: 'Invalid stock request ID' });
+        if (workOrder !== null && (typeof workOrder !== 'string' || !mongoose.isValidObjectId(workOrder) || req.body.type !== 'OUT')) return res.status(400).json({ message: 'Only issued stock can link to a valid work order' });
+        const sameRequest = existing => String(existing.part) === String(req.body.part) && existing.type === req.body.type && existing.quantity === req.body.quantity && existing.reason === req.body.reason && (existing.notes || '') === (req.body.notes || '') && String(existing.workOrder || '') === String(workOrder || '') && String(existing.performedBy) === req.user.id;
+        if (requestId !== undefined) {
+            const indexes = await InventoryTransaction.collection.indexes();
+            if (!indexes.some(i => i.name === 'inventory_request_id_unique' && i.unique && i.key.companyId === 1 && i.key.requestId === 1 && i.partialFilterExpression?.requestId?.$type === 'string')) return res.status(503).json({ message: 'Stock replay protection index not ready. Contact administrator.' });
+            const existing = await InventoryTransaction.findOne({ companyId: req.user.companyId, requestId });
+            if (existing) return sameRequest(existing) ? res.status(200).json(existing) : res.status(409).json({ message: 'Request ID already used for different stock details' });
+        }
         if (
             !req.body.part ||
             !req.body.type ||
@@ -663,7 +658,7 @@ app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
             });
         }
 
-        if(!Number.isInteger(req.body.quantity) || req.body.quantity <= 0 ){
+        if(!Number.isSafeInteger(req.body.quantity) || req.body.quantity <= 0 ){
             return res.status(400).json({
                 message: "Quantity must be a postive whole number"
             });
@@ -722,7 +717,17 @@ app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
 
     const newTransaction = await mongoose.connection.transaction(
         async (session) => {
-
+                if (requestId !== undefined) {
+                    const existing = await InventoryTransaction.findOne({ companyId: req.user.companyId, requestId }).session(session);
+                    if (existing) {
+                        if (!sameRequest(existing)) { const e = new Error('Request ID already used'); e.statusCode = 409; throw e; }
+                        return existing;
+                    }
+                }
+                if (workOrder) {
+                    const order = await WorkOrder.findOneAndUpdate({ _id: workOrder, companyId: req.user.companyId, status: { $ne: 'completed' }, ...(['admin','manager'].includes(req.user.role) ? {} : { $or: [{ assignedTo: req.user.id }, { assignedTo: null, createdBy: req.user.id }] }) }, { $inc: { __v: 1 } }, { session });
+                    if (!order) { const e = new Error('Work order unavailable or not assigned to you'); e.statusCode = 409; throw e; }
+                }
                 const partInTransaction = await Part.findOneAndUpdate(
                     {
                         _id: req.body.part,
@@ -760,7 +765,9 @@ app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
                         quantity: req.body.quantity,
                         reason: req.body.reason,
                         notes: req.body.notes,
-                        performedBy: req.user.id
+                        performedBy: req.user.id,
+                        ...(requestId !== undefined ? { requestId } : {}),
+                        workOrder
                     }],
                     { session }
                 );
@@ -778,6 +785,7 @@ app.post("/api/inventory-transactions", requireCompany, async (req, res) => {
 res.status(201).json(newTransaction);
 
     } catch (err) {
+        if (err.statusCode === 409 || err.code === 11000) return res.status(409).json({ message: 'Stock request conflicts with an existing record or unavailable work order. Check the ledger; retry only with the same request ID.' });
         if (err.statusCode === 404) {
             return res.status(404).json({ message: "Part not found" });
         }
@@ -1425,6 +1433,13 @@ app.patch(
                 updates.leadTimeDays = body.leadTimeDays;
             }
 
+            if (body.supplierPartNumber !== undefined) {
+                if (typeof body.supplierPartNumber !== "string" || body.supplierPartNumber.length > 200) {
+                    return res.status(400).json({ message: "Invalid supplier part number" });
+                }
+                updates.supplierPartNumber = body.supplierPartNumber.trim();
+            }
+
             for (const field of ["preferred", "active"]) {
                 if (body[field] !== undefined) {
                     if (typeof body[field] !== "boolean") {
@@ -1591,17 +1606,30 @@ app.get(
     }
 );
 
+// Opt-in same-origin deployment. No hosting service is provisioned by this code.
+if (process.env.MA_SERVE_CLIENT === 'true') {
+    const path = require('node:path');
+    const dist = path.resolve(__dirname, '../client/dist');
+    if (!require('node:fs').existsSync(path.join(dist, 'index.html'))) throw new Error('Build the frontend before enabling MA_SERVE_CLIENT');
+    app.use('/api', (req,res) => res.status(404).json({ message: 'API route not found' }));
+    app.use(express.static(dist, { index: 'index.html', dotfiles: 'deny' }));
+}
+
 if (require.main === module) {
+    if (!process.env.MONGO_URI || !process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' && process.env.JWT_SECRET.length < 32)) throw new Error('Database and secure JWT configuration required');
     mongoose.connect(process.env.MONGO_URI)
         .then(() => {
             console.log("Connected to MongoDB");
 
-            app.listen(5000, () => {
-                console.log("server running on port 5000");
+            const port = Number(process.env.PORT || 5000);
+            if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid PORT');
+            app.listen(port, process.env.MA_BIND_HOST || '127.0.0.1', () => {
+                console.log(`server running on port ${port}`);
             });
         })
         .catch((err) => {
-            console.error("Connection error:", err.message);
+            console.error("Connection/startup error:", err.name);
+            mongoose.disconnect().catch(() => {});
             process.exitCode = 1;
         });
 }

@@ -15,6 +15,16 @@ const workOrderSchema = new mongoose.Schema(
             required: true
         },
 
+        equipmentNode: {
+            type: mongoose.Schema.Types.ObjectId,
+            ref: "EquipmentNode",
+            default: null
+        },
+        equipmentPath: {
+            type: [String],
+            default: []
+        },
+
         title: {
             type: String,
             required: true,

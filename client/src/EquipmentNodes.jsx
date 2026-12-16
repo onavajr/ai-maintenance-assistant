@@ -44,6 +44,8 @@ function NodeManager({ machine, token, onSessionExpired, initialAdd = false, mac
   const [parentId, setParentId] = useState(initialAdd ? '' : null)
   const [editingId, setEditingId] = useState(null)
   const [editName, setEditName] = useState('')
+  const [editKind, setEditKind] = useState('station')
+  const [editParent, setEditParent] = useState('')
   const [expandedNodeIds, setExpandedNodeIds] = useState([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -245,6 +247,8 @@ function NodeManager({ machine, token, onSessionExpired, initialAdd = false, mac
     setParentId(null)
     setEditingId(String(row.node._id))
     setEditName(row.node.name)
+    setEditKind(row.node.kind)
+    setEditParent(String(row.node.parentId || ''))
     setError('')
     setMessage('')
   }
@@ -273,13 +277,16 @@ function NodeManager({ machine, token, onSessionExpired, initialAdd = false, mac
       ? 'DELETE'
       : 'PATCH'
 
-    const body = action === 'rename'
+    const classification = action === 'rename' && canDelete
+    const body = classification
+      ? { name: editName.trim(), kind: editKind, parentId: editParent || null }
+      : action === 'rename'
       ? { name: editName.trim() }
       : { archived: action === 'archive' }
 
     try {
       const response = await fetch(
-        endpoint + '/' + encodeURIComponent(row.node._id),
+        endpoint + '/' + encodeURIComponent(row.node._id) + (classification ? '/classification' : ''),
         {
           method,
           headers: {
@@ -537,6 +544,20 @@ function NodeManager({ machine, token, onSessionExpired, initialAdd = false, mac
                         />
                       </label>
 
+                      {canDelete && <>
+                        <label>Equipment type
+                          <select value={editKind} onChange={event => setEditKind(event.target.value)} disabled={busy}>
+                            {Object.entries(types).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                          </select>
+                        </label>
+                        <label>Parent equipment (same tool)
+                          <select value={editParent} onChange={event => setEditParent(event.target.value)} disabled={busy}>
+                            <option value="">{machine.name}</option>
+                            {rows.filter(candidate => candidate.active && String(candidate.node._id) !== id).map(candidate => <option key={candidate.node._id} value={candidate.node._id}>{candidate.label}</option>)}
+                          </select>
+                        </label>
+                        <small>Changes are permanent. Invalid relationships and cycles are rejected. Existing work-order target snapshots are preserved.</small>
+                      </>}
                       <button type="submit"
                         disabled={busy || !editName.trim()}>
                         Save Changes

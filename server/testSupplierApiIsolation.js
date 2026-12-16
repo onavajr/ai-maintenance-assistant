@@ -314,6 +314,13 @@ async function run() {
 
         console.log("PASS: Repeated archive rejected");
 
+        const foreignRestore = await request("PATCH", `/api/suppliers/${supplierAId}/restore`, tokenB);
+        assert.equal(foreignRestore.status, 404);
+        const ownRestore = await request("PATCH", `/api/suppliers/${supplierAId}/restore`, tokenA);
+        assert.equal(ownRestore.status, 200);
+        assert.equal((await Supplier.findById(supplierAId)).active, true);
+        console.log("PASS: Supplier restore preserves ID and rejects foreign company");
+
         // Company B's supplier must remain unchanged.
         const supplierB = await Supplier.findById(supplierBId);
 

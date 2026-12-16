@@ -666,6 +666,41 @@ async function run() {
         console.log("PASS: Concurrent deletion protection");
         console.log("PASS: No orphaned equipment nodes");
 
+        // Release integration: reclassify a leaf within the same machine.
+        const releaseMachine = await makeMachine(companyA);
+        const wrongReleaseMachine = await makeMachine(companyA);
+        const releaseStation = await expect("Create release station", 201, "POST", endpoint(releaseMachine), admin,
+            { name: "Release station", kind: "station" });
+        const releaseLeaf = await expect("Create release component", 201, "POST", endpoint(releaseMachine), admin,
+            { name: "Release component", kind: "component" });
+        const classificationPath = endpoint(releaseMachine) + "/" + releaseLeaf._id + "/classification";
+        const move = { name: "Moved component", kind: "component", parentId: releaseStation._id };
+        await expect("Manager cannot reclassify", 403, "PATCH", classificationPath, manager, move);
+        await expect("Foreign admin cannot reclassify", 404, "PATCH", classificationPath, foreignAdmin, move);
+        const moved = await expect("Admin reclassifies without new ID", 200, "PATCH", classificationPath, admin, move);
+        assert.equal(moved._id, releaseLeaf._id);
+        assert.equal(moved.parentId, releaseStation._id);
+        await expect("Self parent blocked", 409, "PATCH", classificationPath, admin, { ...move, parentId: releaseLeaf._id });
+        const orderInput = { machine: String(releaseMachine._id), equipmentNode: moved._id, title: "Exact target test", description: "Isolated test" };
+        await expect("Cross-machine node blocked", 409, "POST", "/api/work-orders", admin, { ...orderInput, machine: String(wrongReleaseMachine._id) });
+        const exactOrder = await expect("Create exact target work order", 201, "POST", "/api/work-orders", admin, orderInput);
+        assert.equal(exactOrder.machine, String(releaseMachine._id));
+        assert.equal(exactOrder.equipmentNode, moved._id);
+        assert.deepEqual(exactOrder.equipmentPath, ["Release station", "Moved component"]);
+        const details = { title: "Edited exact target", description: "Updated test", priority: "high", assignedTo: null, expectedUpdatedAt: exactOrder.updatedAt };
+        await expect("Technician cannot edit manager details", 403, "PATCH", "/api/work-orders/" + exactOrder._id + "/details", technician, details);
+        const edited = await expect("Manager edits details", 200, "PATCH", "/api/work-orders/" + exactOrder._id + "/details", manager, details);
+        assert.equal(edited.equipmentNode, moved._id);
+        assert.equal(edited.priority, "high");
+        await expect("Foreign work order details blocked", 409, "PATCH", "/api/work-orders/" + exactOrder._id + "/details", foreignAdmin, details);
+        await expect("History prevents exact node deletion", 409, "DELETE", endpoint(releaseMachine) + "/" + moved._id, admin);
+        await expect("Archive target", 200, "PATCH", endpoint(releaseMachine) + "/" + moved._id, admin, { archived: true });
+        await expect("Archived target blocked", 409, "POST", "/api/work-orders", admin, orderInput);
+        await expect("Unmetered AI blocked", 503, "POST", "/api/chat", admin, { message: "Test only" });
+        const directory = await expect("Manager can see company employee directory", 200, "GET", "/api/employees/assignable", manager);
+        assert.ok(directory.every(person => person.email === undefined && person.passwordHash === undefined));
+        await expect("Technician cannot list directory", 403, "GET", "/api/employees/assignable", technician);
+
         console.log("\nALL EQUIPMENT API TESTS PASSED");
 
     } finally {

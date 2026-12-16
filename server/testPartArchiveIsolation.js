@@ -161,6 +161,13 @@ async function run() {
 
         console.log("PASS: Repeated archive rejected");
 
+        const foreignRestore = await fetch(url + "/restore", { method: "PATCH", headers: { Authorization: `Bearer ${tokenB}` } });
+        assert.equal(foreignRestore.status, 404);
+        const ownRestore = await fetch(url + "/restore", { method: "PATCH", headers: { Authorization: `Bearer ${tokenA}` } });
+        assert.equal(ownRestore.status, 200);
+        assert.equal((await Part.findById(testPartId)).active, true);
+        console.log("PASS: Part restoration preserves ID and rejects foreign company");
+
         const historyAfter =
             await InventoryTransaction.countDocuments();
 

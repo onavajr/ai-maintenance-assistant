@@ -28,6 +28,8 @@ const userSchema = new mongoose.Schema({
     default: "technician"
 },
 
+    authVersion: { type: Number, default: 0, min: 0, select: false },
+
     isActive: {
         type: Boolean,
         default: true

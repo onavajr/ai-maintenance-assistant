@@ -1,0 +1,46 @@
+# Maintenance Assistant — platform release candidate 2
+
+Based on the supplied committed source at `fbc96abeb4a555c01ab35cbe9c7cdb0e1b71dc47` plus Operations Release 1. This is a cumulative development release, not a commercially finished or audited SaaS. No new packages, credentials, paid services, live transactions, automatic database migration or data replacement.
+
+## Functionality
+
+- Includes Operations Release 1: same-machine equipment classification, exact work-order targets, assignment, edit controls, inventory, suppliers and stock ledger. See RELEASE-NOTES.md for that release.
+- Adds company account screen, administrator-only employee add/edit/archive/restore/reset password, profile rename, self password change, and account audit entries. Protects the administrator from removing their own access; blocks archiving an employee with unfinished assigned jobs; revokes old JWTs after role/email/password/active-state changes. Existing version-zero tokens and accounts remain compatible.
+- Adds company-scoped local assistant that reads recent work orders and recorded part balances, supports bounded in-page history and prioritizes safe escalation. Local mode is rule-based, not an LLM. No live machine telemetry. Browser-dependent speech dictation and read-aloud require user interaction; browser speech services may process audio. No persistent chat history, streaming voice, or live interruption handling.
+- Adds optional paid provider adapter with explicit per-request confirmation, fixed prepaid credits, active-plan expiry, transactional account/global daily reservation, monthly cap, replay protection, bounded context and output, no automatic provider retry, token usage ledger and uncertain-request reconciliation. This is disabled by default. Credits are units, not dollars. Fixed request price requires review of actual input/output limits, provider costs, exchange rates, taxes and margin before enablement. A ledger and a configuration gate are not a guarantee of financial safety.
+- Adds operator-only company provisioning, manual recording of verified external payments and confirmed no-charge refunds. No customer can create credits via an HTTP endpoint. No automatic card checkout, recurring payment, invoice, tax, chargeback or refund provider integration. No public self-service signup/email verification or automated account recovery. The operator tool must not be exposed to end users.
+- Adds optional work-order links for stock issues and per-company request IDs with a unique partial index. Legacy requests remain compatible; the new UI retains the request ID on retry within the open form. A discarded form or browser restart loses that ID, so verify the ledger before creating another movement. Existing history is retained. New fields and index are additive, but back up and test index deployment before production.
+- Adds optional same-origin built-client serving, basic headers and health endpoint. Existing frontend remains compatible with Vite dev. Existing dark theme image/overlay unchanged. Hosting, TLS, operational monitoring and backup automation are not provisioned.
+
+## Safe installation
+Use the cumulative patch against the clean original checkpoint, or the incremental patch if Operations Release 1 has already been applied and committed without changes. Stop both servers; back up MongoDB separately. Do not replace the project folder, `.git`, `.env` or local configuration. No patch is applied automatically. Read the staged diff. Do not push before local tests.
+
+From project root:
+
+```
+cd client
+npm run lint && npm run build
+cd ../server
+npm test && npm run test:integration
+```
+
+Tests use the existing isolated test database; `testPlatformApiIsolation.js` creates two disposable companies and their own records, explicitly disables paid AI, and cleans only those records. Existing older practice scripts should not be run. New tests require transaction-capable MongoDB and locally configured dependencies. The isolated stock replay test creates the new index in the isolated database. New collections/indexes must exist before transactions in deployment. Inspect index results rather than running `syncIndexes` (which can drop indexes). After successful testing, restart normally against `maintenance_assistant_dev` and inspect the UI in all roles. Do not test stock issuance on real inventory or enable paid AI during regression testing.
+
+## Operator provisioning (not needed for existing company)
+`server/operatorAccount.js` takes a mode (`create-company`, `fund`, `refund`), explicit database name, and JSON from standard input. Keep passwords out of shell history and files. Restrict execution to trusted operators who already have DB access. It creates records transactionally and checks database name. `create-company`: `confirm: "APPLY create-company DATABASE"`, `companyName`, `adminName`, `email`, `password` (12–128 chars). `fund`: `confirm: "APPLY fund DATABASE"`, `companyId`, globally unique external `receipt`, `paymentVerified:true`, integer `credits` and `monthlyLimit`, future ISO `activeUntil`. Use only after actual external payment verification. `refund`: `confirm: "APPLY refund DATABASE"`, `companyId`, `eventId`, `reconciledNoCharge:true`. Do not use a refund while a provider call may still be in flight; review provider logs and settle uncertain reservations first. No actual payment is processed by these commands. Test only with disposable data before commercial use.
+
+## Deployment preparation
+Keep paid AI disabled. Use existing private `.env` rather than replacing it. `.env.example` documents new options. For local development, use existing commands and separate Vite and backend terminals. For a same-origin deployment, build the frontend then configure `MA_SERVE_CLIENT=true`, `NODE_ENV=production`, a strong secret, a dedicated production DB with restricted credentials, and a reverse proxy with HTTPS; bind backend to loopback or a private interface. Check `/healthz`. Configure backups with encryption and restore tests before opening network access. Review proxy IP/rate limiting, audit coverage, password recovery, tenant permissions, dependency vulnerabilities, secrets, logs and operational incident recovery. A Git commit is not a DB backup. Never ship real secrets or customer data in source archives.
+
+## Remaining blockers before commercial launch
+- Full dependency-backed build/lint and isolated MongoDB integration tests; browser, role and mobile tests; security audit and load tests.
+- General cross-collection/cross-machine asset conversions; safe cancellation/archive policy for work orders; tenant-scoped part-number unique-index migration; pagination and existing API validation gaps. General conversion can require relationship migration and must not rewrite customer history silently.
+- Approved pricing, payment processor, automated subscription/renewal/credit purchase, refunds/chargebacks, taxes and account recovery/verification; verified provider cost and spending caps; provider data privacy review; real LLM/voice safety and quality tests. Do not activate paid requests merely because the code exists.
+- Production domain/hosting, backup restore drill, monitoring, legal/customer support procedures and beta acceptance. No guarantee of launch readiness or profitability.
+
+## AI regression follow-up
+
+The assistant now retains the previous part search for short inventory follow-up questions and gives explicit topic changes precedence. Rate-limited chat returns a clear JSON retry message and Retry-After header. The HTTP regression script exercises the real Express/JWT/company middleware with synthetic, in-memory model responses; it intentionally never connects to MongoDB or calls a provider. Run `npm run test:assistant` in `server`. The existing integration test also checks the same stock follow-up against a real isolated database. Keep `MA_ENABLE_PAID_AI=false` until paid-provider testing and costs are approved. The HTTP simulation is not a substitute for the real isolated database and browser tests.
+
+## Opt-in real provider smoke test
+The paid route is configured for GPT-6 Luna with a 600-token output cap, no tools, no retries and no reasoning effort. The model and price need periodic review. From the server directory, run `MA_LIVE_AI_TEST=APPROVE_ONE_REQUEST npm run test:ai:live` only when a billable request is explicitly approved and an API key is already privately configured. The test uses the previously verified ai_maintenance_isolated_test database with a fresh uniquely identified synthetic company and work order and a one-credit test account (not a payment receipt), independently guards the SDK against a second provider attempt, and verifies actual token usage, the application ledger, replay and insufficient-credit rejection. It does not change .env or enable another running server. On success only that synthetic company’s fixtures are removed, while the shared daily budget is retained to prevent additional paid attempts; on failure its synthetic records are retained for investigation. The shared database is never dropped. Do not rerun an uncertain paid request without checking the provider usage first. This test is deliberately excluded from npm test and npm run test:integration.

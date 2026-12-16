@@ -48,9 +48,9 @@ async function requireAuth(req, res, next) {
             });
         }
 
-        const user = await User.findById(payload.sub);
+        const user = await User.findById(payload.sub).select("+authVersion");
 
-        if (!user || !user.isActive) {
+        if (!user || !user.isActive || (payload.av ?? 0) !== (user.authVersion ?? 0)) {
             return res.status(401).json({
                 message: "Authentication required"
             });

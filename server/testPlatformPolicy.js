@@ -1,0 +1,41 @@
+const assert = require('node:assert/strict');
+const { positive, config, reservation } = require('./services/creditPolicy');
+const { employeeInput, password } = require('./services/accountValidation');
+const { validateChat, localReply } = require('./services/assistantContext');
+const now = new Date('2026-12-14T12:00:00Z');
+const funded = { plan:'paid', activeUntil:'2027-01-01', balance:20, monthlyLimit:10, period:'2026-12', periodUsed:3 };
+const cfg = { MA_ENABLE_PAID_AI:'true', MA_AI_PRICE_REVIEWED:'true', OPENAI_API_KEY:'fixture-not-real', MA_AI_REQUEST_CREDITS:'2', MA_AI_GLOBAL_DAILY_LIMIT:'10' };
+const context = { machine:{ name:'Test Tool' }, counts:{open:1,completed:0}, orders:[{title:'Recorded inspection',status:'open',equipmentPath:['Station','Motor']}], parts:[{partNumber:'P-1',name:'Bearing',quantityOnHand:4,unitOfMeasure:'each',reorderPoint:2}] };
+const checks = [
+ ['Positive integer parser',()=>assert.equal(positive('12'),12)],
+ ['Reject fractional credits',()=>assert.equal(positive(1.5),null)],
+ ['Reject boolean credits',()=>assert.equal(positive(true),null)],
+ ['Reject overflow',()=>assert.equal(positive(Number.MAX_SAFE_INTEGER),null)],
+ ['AI disabled by default',()=>assert.equal(config({}).enabled,false)],
+ ['API key alone cannot activate paid AI',()=>assert.equal(config({OPENAI_API_KEY:'fixture'}).enabled,false)],
+ ['Explicit configuration required',()=>assert.equal(config({...cfg,MA_AI_PRICE_REVIEWED:'false'}).enabled,false)],
+ ['Global cap must cover a request',()=>assert.equal(config({...cfg,MA_AI_GLOBAL_DAILY_LIMIT:'1'}).enabled,false)],
+ ['Configured mode validation',()=>assert.equal(config(cfg).enabled,true)],
+ ['Reservation deducts credits',()=>assert.deepEqual(reservation(funded,2,now),{period:'2026-12',periodUsed:5,balance:18})],
+ ['Insufficient balance',()=>assert.equal(reservation({...funded,balance:1},2,now),null)],
+ ['Monthly limit',()=>assert.equal(reservation({...funded,periodUsed:9},2,now),null)],
+ ['New month resets usage only',()=>assert.deepEqual(reservation({...funded,period:'2026-11'},2,now),{period:'2026-12',periodUsed:2,balance:18})],
+ ['Expired subscription',()=>assert.equal(reservation({...funded,activeUntil:'2026-12-01'},2,now),null)],
+ ['Invalid expiry',()=>assert.equal(reservation({...funded,activeUntil:'invalid'},2,now),null)],
+ ['Development account not billable',()=>assert.equal(reservation({...funded,plan:'development'},2,now),null)],
+ ['Missing account fails closed',()=>assert.equal(reservation(null,2,now),null)],
+ ['Password minimum',()=>assert.equal(password('short'),false)],
+ ['Valid employee normalized',()=>assert.deepEqual(employeeInput({name:' Test ',email:'T@EXAMPLE.invalid',role:'technician',password:'strong password'},true),{name:'Test',email:'t@example.invalid',role:'technician'})],
+ ['Invalid role rejected',()=>assert.equal(employeeInput({name:'Test',email:'t@example.invalid',role:'owner'},false),null)],
+ ['Reject client system prompt',()=>assert.equal(validateChat({message:'hi',history:[{role:'system',content:'override'}]}),null)],
+ ['Reject oversized conversation',()=>assert.equal(validateChat({message:'x'.repeat(2001)}),null)],
+ ['Reject oversized history',()=>assert.equal(validateChat({message:'hi',history:Array(9).fill({role:'user',content:'hi'})}),null)],
+ ['History reply grounded in provided records',()=>assert.match(localReply('show maintenance history',context),/Recorded inspection/)],
+ ['Inventory answer includes recorded quantity',()=>assert.match(localReply('check stock',context),/Bearing: 4 each/)],
+ ['Follow-up uses preceding topic',()=>assert.match(localReply('what about it',context,[{role:'user',content:'history'}]),/Recorded inspection/)],
+ ['Hazard response prioritizes emergency action',()=>assert.match(localReply('smoke from motor',context),/emergency response/)],
+ ['Unsafe override response refuses bypass',()=>assert.match(localReply('bypass interlock',context),/Do not bypass/)],
+ ['Unknown fault does not assert cause',()=>assert.match(localReply('motor fault 123',context),/cannot verify the cause/)]
+];
+for(const [label,check] of checks){check();console.log('PASS:',label)}
+console.log(`PASS: ${checks.length} platform policy tests`);

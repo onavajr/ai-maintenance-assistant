@@ -1,10 +1,14 @@
 
 const express = require("express");
 const mongoose = require("mongoose");
+const Company = require("../models/Company");
 
 const WorkOrder = require("../models/WorkOrder");
 const Machine = require("../models/Machine");
 const User = require("../models/User");
+const EquipmentNode = require("../models/EquipmentNode");
+const { pathTo } = require("../services/equipmentHierarchy");
+const requireRole = require("../middleware/requireRole");
 
 const requireCompany = require("../middleware/requireCompany");
 
@@ -24,7 +28,8 @@ router.post("/", async (req, res) => {
             title,
             description,
             priority = "medium",
-            assignedTo
+            assignedTo,
+            equipmentNode = null
         } = body;
 
         if (
@@ -37,6 +42,10 @@ router.post("/", async (req, res) => {
             return res.status(400).json({
                 message: "Valid machine, title and description are required"
             });
+        }
+
+        if (equipmentNode !== null && (typeof equipmentNode !== "string" || !mongoose.isValidObjectId(equipmentNode))) {
+            return res.status(400).json({ message: "Invalid equipment node ID" });
         }
 
         const allowedPriorities = [
@@ -118,10 +127,26 @@ const workOrder = await mongoose.connection.transaction(
 
         if (!lockedMachine) return null;
 
+        let equipmentPath = [];
+        if (equipmentNode !== null) {
+            const nodes = await EquipmentNode.find({ companyId, machineId: existingMachine._id }).session(session).lean();
+            const path = pathTo(nodes, equipmentNode);
+            if (!path || path.length === 0) return { invalidTarget: true };
+            equipmentPath = path.map(node => node.name);
+        }
+        if (technicianId) {
+            // Same company lock used by employee archive / role management.
+            await Company.findOneAndUpdate({ _id: companyId, isActive: true }, { $inc: { __v: 1 } }, { session });
+        }
+        if (technicianId && !(await User.exists({ _id: technicianId, companyId, isActive: true }).session(session))) {
+            return { invalidAssignee: true };
+        }
         const [created] = await WorkOrder.create(
             [{
             companyId,
             machine: existingMachine._id,
+            equipmentNode,
+            equipmentPath,
             title: title.trim(),
             description: description.trim(),
             priority,
@@ -142,6 +167,8 @@ if (!workOrder) {
     });
 }
 
+        if (workOrder.invalidTarget) return res.status(409).json({ message: "Equipment is missing, inactive or outside the selected tool" });
+        if (workOrder.invalidAssignee) return res.status(409).json({ message: "Employee is no longer active" });
         return res.status(201).json(workOrder);
 
     } catch (error) {
@@ -340,7 +367,8 @@ router.patch("/:id", async (req, res) => {
             {
                 _id: existing._id,
                 companyId,
-                status: existing.status
+                status: existing.status,
+                assignedTo: existing.assignedTo || null
             },
             { $set: updates },
             {
@@ -366,6 +394,35 @@ router.patch("/:id", async (req, res) => {
     }
 });
 
+
+// Edit open work-order details without changing the asset or historical identity.
+router.patch("/:id/details", requireRole("admin", "manager"), async (req, res) => {
+    const { id } = req.params;
+    const { title, description, priority, assignedTo, expectedUpdatedAt } = req.body || {};
+    const expected = typeof expectedUpdatedAt === "string" ? new Date(expectedUpdatedAt) : null;
+    if (!expected || Number.isNaN(expected.getTime()) || !mongoose.isValidObjectId(id) || typeof title !== "string" || title.trim().length < 3 || title.trim().length > 120 ||
+        typeof description !== "string" || !description.trim() || description.length > 2000 ||
+        !["low", "medium", "high", "critical"].includes(priority) ||
+        !(assignedTo === null || (typeof assignedTo === "string" && mongoose.isValidObjectId(assignedTo)))) {
+        return res.status(400).json({ message: "Invalid work order details" });
+    }
+    const companyId = req.user.companyId;
+    try {
+        const updated = await mongoose.connection.transaction(async session => {
+            await Company.findOneAndUpdate({ _id: companyId, isActive: true }, { $inc: { __v: 1 } }, { session });
+            if (assignedTo && !(await User.exists({ _id: assignedTo, companyId, isActive: true }).session(session))) return { invalidAssignee: true };
+            return WorkOrder.findOneAndUpdate({ _id: id, companyId, status: { $ne: "completed" }, updatedAt: expected },
+                { $set: { title: title.trim(), description: description.trim(), priority, assignedTo } },
+                { returnDocument: "after", runValidators: true, session });
+        });
+        if (updated?.invalidAssignee) return res.status(404).json({ message: "Assigned employee not found" });
+        if (!updated) return res.status(409).json({ message: "Work order unavailable, completed or changed. Refresh before editing." });
+        return res.json(updated);
+    } catch (error) {
+        console.error("Work order details error", error.name);
+        return res.status(500).json({ message: "Unable to update work order" });
+    }
+});
 
 /**
  * GET MACHINE MAINTENANCE HISTORY

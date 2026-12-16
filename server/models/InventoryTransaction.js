@@ -35,15 +35,19 @@ const inventoryTransactionSchema = new mongoose.Schema({
         type: String
     },
 
+    workOrder: { type: mongoose.Schema.Types.ObjectId, ref: "WorkOrder", default: null },
+    requestId: { type: String, default: undefined, maxlength: 36 },
     performedBy: {
         type: mongoose.Schema.Types.ObjectId,
         ref: "User",
         default: null
     },
-    
+
 },{
     timestamps: true
 });
+
+inventoryTransactionSchema.index({ companyId: 1, requestId: 1 }, { unique: true, partialFilterExpression: { requestId: { $type: 'string' } }, name: 'inventory_request_id_unique' });
 
 const InventoryTransaction = mongoose.model(
     "InventoryTransaction",

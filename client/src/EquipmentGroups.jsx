@@ -16,40 +16,6 @@ export default function EquipmentGroups({
   onSessionExpired,
 }) {
   const [newName, setNewName] = useState('')
-  const [stationDisplayIds, setStationDisplayIds] = useState(() => {
-    try {
-      const saved = JSON.parse(
-        localStorage.getItem('maintenance-station-display') || '[]'
-      )
-      return Array.isArray(saved)
-        ? saved.filter(id => typeof id === 'string')
-        : []
-    } catch {
-      return []
-    }
-  })
-
-  function toggleStationDisplay(group) {
-    if (!canManage || saving) return
-
-    const id = String(group._id)
-
-    const next = stationDisplayIds.includes(id)
-      ? stationDisplayIds.filter(value => value !== id)
-      : [...stationDisplayIds, id]
-
-    try {
-      localStorage.setItem(
-        'maintenance-station-display',
-        JSON.stringify(next)
-      )
-      setStationDisplayIds(next)
-      setMessage('Equipment display type updated.')
-      setError('')
-    } catch {
-      setError('Unable to save display preference.')
-    }
-  }
   const [toolGroup, setToolGroup] = useState(null)
   const [toolName, setToolName] = useState('')
   const [toolError, setToolError] = useState('')
@@ -319,9 +285,7 @@ export default function EquipmentGroups({
 
         {visibleGroups.map(({ group, depth }) => {
           const id = String(group._id)
-          const displayKind = stationDisplayIds.includes(id)
-            ? 'station'
-            : group.kind
+          const displayKind = group.kind
 
           const directMachines = machines.filter(machine =>
             String(machine.groupId || '') === id
@@ -562,29 +526,6 @@ export default function EquipmentGroups({
         <form className="equipment-group-form" onSubmit={renameGroup}>
           <h4>Edit {editingGroup.name}</h4>
 
-          <label>
-            Display type
-            <strong>
-              {stationDisplayIds.includes(String(editingGroup._id))
-                ? 'Station'
-                : 'Original equipment type'}
-            </strong>
-          </label>
-
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => toggleStationDisplay(editingGroup)}
-          >
-            {stationDisplayIds.includes(String(editingGroup._id))
-              ? 'Use Original Type'
-              : 'Display as Station'}
-          </button>
-
-          <small>
-            Changes the display label and icon only.
-            Existing equipment relationships are preserved.
-          </small>
           <label>
             Equipment name
             <input

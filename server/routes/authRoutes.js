@@ -36,7 +36,7 @@ router.post("/login", loginLimiter, async (req, res) => {
 
         const user = await User.findOne({
             email: email.trim().toLowerCase()
-        }).select("+passwordHash");
+        }).select("+passwordHash +authVersion");
 
         if (!user || !user.isActive) {
             return res.status(401).json({
@@ -56,7 +56,7 @@ router.post("/login", loginLimiter, async (req, res) => {
         }
 
         const token = jwt.sign(
-            {},
+            { av: user.authVersion || 0 },
             process.env.JWT_SECRET,
             {
                 subject: user._id.toString(),
