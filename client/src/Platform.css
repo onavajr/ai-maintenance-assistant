@@ -20,3 +20,23 @@
 .platform-message.user { background: var(--accent-soft); margin-left: min(10%, 48px); }
 .platform-message p { white-space: pre-wrap; line-height: 1.55; }
 @media(max-width: 600px){.platform-card {padding:12px}.platform-row button {min-height:40px}.platform-scroll table {min-width: 480px}}
+
+.assistant-reply { display: grid; gap: 10px; min-width: 0; line-height: 1.6; overflow-wrap: anywhere; }
+.assistant-reply ul, .assistant-reply ol { margin: 0; padding-inline-start: 1.5rem; }
+.assistant-reply li + li { margin-top: .45rem; }
+.assistant-reply h4 { margin: 0; }
+.assistant-reply code { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.assistant-media { display: grid; gap: .65rem; }
+.assistant-media-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem; }
+.assistant-file-button { position: relative; display: inline-flex !important; align-items: center; justify-content: center; min-height: 44px; padding: .55rem .8rem; border: 1px solid currentColor; border-radius: 8px; cursor: pointer; overflow: hidden; }
+.assistant-file-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.assistant-file-button:has(input:disabled) { opacity: .45; cursor: not-allowed; }
+.assistant-file-button:focus-within { outline: 2px solid currentColor; outline-offset: 2px; }
+.assistant-web-toggle { display: flex !important; flex-direction: row !important; align-items: center; gap: .5rem; min-height: 44px; }
+.assistant-web-toggle input { width: auto !important; }
+.assistant-photo-preview { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.assistant-photo-preview img { max-width: min(100%, 240px); max-height: 200px; object-fit: contain; border-radius: 8px; }
+.assistant-sources { overflow-wrap: anywhere; }
+.assistant-sources a { color: inherit; text-decoration: underline; }
+.assistant-save-photo { display: inline-flex; align-items: center; min-height: 44px; padding: .55rem .8rem; border: 1px solid currentColor; border-radius: 8px; color: inherit; text-decoration: underline; }

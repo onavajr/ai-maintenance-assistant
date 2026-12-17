@@ -33,6 +33,6 @@ async function status(companyId) {
     const account = await Account.findOne({ companyId }).lean();
     const cfg = config();
     const now = new Date();
-    return { plan: account?.plan || 'development', activeUntil: account?.activeUntil || null, balance: account?.balance || 0, monthlyLimit: account?.monthlyLimit || 0, periodUsed: account?.period === now.toISOString().slice(0,7) ? account.periodUsed : 0, requestCredits: cfg.requestCredits, providerEnabled: cfg.enabled, available: cfg.enabled && Boolean(reservation(account, cfg.requestCredits, now)) };
+    return { plan: account?.plan || 'development', activeUntil: account?.activeUntil || null, balance: account?.balance || 0, monthlyLimit: account?.monthlyLimit || 0, periodUsed: account?.period === now.toISOString().slice(0,7) ? account.periodUsed : 0, requestCredits: cfg.requestCredits, providerEnabled: cfg.enabled, visionEnabled: cfg.visionEnabled, visionCredits: cfg.visionCredits, webSearchEnabled: cfg.webSearchEnabled, webSearchCredits: cfg.webSearchCredits, maxRequestCredits: cfg.globalDailyLimit, available: cfg.enabled && Boolean(reservation(account, cfg.requestCredits, now)) };
 }
 module.exports = { reserve, settle, status };

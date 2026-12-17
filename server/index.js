@@ -51,6 +51,14 @@ app.get('/healthz', (req, res) => {
     const ready = mongoose.connection.readyState === 1;
     return res.status(ready ? 200 : 503).json({ status: ready ? 'ready' : 'unavailable' });
 });
+// Only authenticated chat requests can use the larger photo payload.
+const chatJson = express.json({ limit: '900kb', inflate: false });
+app.post('/api/chat', requireAuth, (req, res, next) => {
+    chatJson(req, res, err => {
+        if (err) return res.status(err.status === 413 ? 413 : 400).json({ message: 'Invalid or oversized chat request.' });
+        next();
+    });
+});
 app.use(express.json());
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth);

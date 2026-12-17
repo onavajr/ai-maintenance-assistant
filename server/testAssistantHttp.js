@@ -87,6 +87,50 @@ async function run(){
         const [limited,limitBody,headers]=await request({message:'history'});assert.equal(limited,429);assert.match(limitBody.message,/wait a moment/);assert.ok(headers.get('retry-after'));
         await chat({message:'history'},manager);
         console.log('PASS: Assistant rate limit and independent user allowance');
+        // Use the other employee allowances so the legacy rate-limit test remains unchanged.
+        const image='data:image/jpeg;base64,'+Buffer.from('ffd8ffc0000b080001000101011100ffd9','hex').toString('base64');
+        assert.equal((await request({message:'photo',image},admin))[0],400);
+        assert.equal((await request({message:'web',webSearch:true},admin))[0],400);
+        assert.equal((await request({message:'photo',image:'https://example.invalid/x.jpg'},admin))[0],400);
+        assert.equal((await request({message:'web',webSearch:true,mode:'paid',confirmPaid:true,requestId:randomUUID()},admin))[0],400);
+        assert.equal((await request({message:'web',webSearch:true,mode:'paid',confirmPaid:true,confirmExternal:true,requestId:randomUUID()},admin))[0],503);
+        assert.equal((await request({message:'photo',image:'a'.repeat(1000000)},admin))[0],413);
+        assert.equal(reserves,0);
+        console.log('PASS: Photo and web requests fail closed; oversized payload blocked');
+        // Simulated paid provider: do not use a real credential or make a network call.
+        Object.assign(process.env,{MA_ENABLE_PAID_AI:'true',MA_AI_PRICE_REVIEWED:'true',OPENAI_API_KEY:'fixture',MA_AI_REQUEST_CREDITS:'1',MA_AI_GLOBAL_DAILY_LIMIT:'10',MA_ENABLE_AI_VISION:'true',MA_AI_VISION_EXTRA_CREDITS:'2',MA_ENABLE_AI_WEB_SEARCH:'true',MA_AI_WEB_SEARCH_EXTRA_CREDITS:'3'});
+        let calls=0, settled=false;
+        credits.reserve=async(companyId,userId,requestId,cfg)=>{
+            assert.equal(companyId,b);assert.equal(userId,foreign);assert.equal(cfg.requestCredits,6);reserves++;return id();
+        };
+        credits.settle=async(eventId,state,usage)=>{assert.equal(state,'completed');assert.equal(usage.totalTokens,3);settled=true};
+        const sdkPath=require.resolve('openai');
+        require(sdkPath);
+        const realSDK=require.cache[sdkPath].exports;
+        require.cache[sdkPath].exports=class FakeProvider {
+            constructor(options){
+                assert.equal(options.maxRetries,0);
+                this.responses={create:async params=>{
+                    calls++;
+                    assert.equal(params.store,false);
+                    assert.equal(params.max_tool_calls,1);
+                    assert.deepEqual(params.tools,[{type:'web_search'}]);
+                    assert.deepEqual(JSON.parse(params.input[0].content[0].text),{message:'Find manual'});
+                    assert.equal(params.input[0].content[1].image_url,image);
+                    return {model:'gpt-6-luna',output_text:'Example manual',usage:{input_tokens:2,output_tokens:1,total_tokens:3},output:[{type:'message',content:[{annotations:[{type:'url_citation',url:'https://example.invalid/manual',title:'Manual'}]}]}]};
+                }};
+            }
+        };
+        try {
+            const body={message:'Find manual',history:[{role:'user',content:'PRIVATE CHAT'}],mode:'paid',confirmPaid:true,confirmExternal:true,requestId:randomUUID(),image,webSearch:true,confirmedCredits:6};
+            assert.equal((await request({...body,confirmedCredits:1},foreign))[0],400);
+            assert.equal(calls,0);assert.equal(reserves,0);
+            const [paidStatus,reply]=await request(body,foreign);
+            assert.equal(paidStatus,200,JSON.stringify(reply));
+            assert.equal(reply.credits,6);assert.equal(reply.sources[0].title,'Manual');
+            assert.equal(calls,1);assert.equal(reserves,1);assert.equal(settled,true);
+            console.log('PASS: Combined photo/search HTTP request, consent, price, ledger and private-context exclusion (mock provider)');
+        } finally {require.cache[sdkPath].exports=realSDK}
         console.log('PASS: All simulated assistant HTTP tests');
     } finally {await new Promise(resolve=>server.close(resolve))}
 }
