@@ -696,7 +696,21 @@ async function run() {
         await expect("History prevents exact node deletion", 409, "DELETE", endpoint(releaseMachine) + "/" + moved._id, admin);
         await expect("Archive target", 200, "PATCH", endpoint(releaseMachine) + "/" + moved._id, admin, { archived: true });
         await expect("Archived target blocked", 409, "POST", "/api/work-orders", admin, orderInput);
-        await expect("Unmetered AI blocked", 503, "POST", "/api/chat", admin, { message: "Test only" });
+        const local = await expect("Free local guidance allowed", 200, "POST", "/api/chat", admin, { message: "Test only" });
+        assert.equal(local.mode, "local");
+        assert.equal(local.credits, 0);
+
+        await expect("Unconfirmed paid AI blocked", 503, "POST", "/api/chat", admin, {
+            message: "Test only",
+            mode: "paid"
+        });
+
+        await expect("Disabled paid AI blocked", 503, "POST", "/api/chat", admin, {
+            message: "Test only",
+            mode: "paid",
+            confirmPaid: true,
+            requestId: randomUUID()
+        });
         const directory = await expect("Manager can see company employee directory", 200, "GET", "/api/employees/assignable", manager);
         assert.ok(directory.every(person => person.email === undefined && person.passwordHash === undefined));
         await expect("Technician cannot list directory", 403, "GET", "/api/employees/assignable", technician);
