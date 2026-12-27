@@ -1,0 +1,11 @@
+const assert = require('node:assert/strict');
+const { randomBytes } = require('node:crypto');
+const { productionConfig, proxyHops } = require('./services/deploymentConfig');
+const env = {NODE_ENV:'production', MA_SERVE_CLIENT:'true', MA_PRODUCTION_DATABASE:'maintenance_assistant_beta', MONGO_URI:'mongodb+srv://user:placeholder@example.invalid/maintenance_assistant_beta?retryWrites=true&w=majority', JWT_SECRET:randomBytes(32).toString('hex')};
+assert.equal(productionConfig({NODE_ENV:'development'}),null);
+assert.equal(productionConfig(env).database,'maintenance_assistant_beta');
+for(const variation of [{MA_SERVE_CLIENT:'false'},{MA_PRODUCTION_DATABASE:'maintenance_assistant_dev'},{MA_PRODUCTION_DATABASE:'maintenance_assistant_isolated_test'},{MONGO_URI:'mongodb://localhost'},{MONGO_URI:'mongodb://localhost/maintenance_assistant_dev'},{MONGO_URI:'not-a-uri'},{JWT_SECRET:'weak'}]) assert.throws(()=>productionConfig({...env,...variation}));
+assert.equal(proxyHops({}),0);
+assert.equal(proxyHops({MA_TRUST_PROXY_HOPS:'1'}),1);
+for(const invalid of ['true','2','-1','1.0','*']) assert.throws(()=>proxyHops({MA_TRUST_PROXY_HOPS:invalid}));
+console.log('PASS: production database guard, strong JWT configuration and bounded proxy settings');

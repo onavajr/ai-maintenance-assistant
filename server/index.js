@@ -38,12 +38,27 @@ const equipmentNodeRoutes = require("./routes/equipmentNodeRoutes");
 const EquipmentNode = require("./models/EquipmentNode");
 
 
+const { productionConfig, proxyHops } = require("./services/deploymentConfig");
 const app = express();
+app.set("trust proxy", proxyHops());
 app.disable('x-powered-by');
 app.use((req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'same-origin');
+    if (process.env.NODE_ENV === 'production') {
+        // The platform terminates HTTPS. Protect the application without exposing errors from drivers.
+        res.setHeader('Content-Security-Policy', "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'");
+        res.setHeader('Permissions-Policy', 'camera=(self), microphone=(self), geolocation=(self)');
+        const originalJson = res.json.bind(res);
+        res.json = body => {
+            if (res.statusCode >= 500 && body && typeof body === 'object' && !Array.isArray(body) && ('error' in body || 'stack' in body)) {
+                return originalJson({ message: 'The request could not be completed. Please try again or contact your administrator.' });
+            }
+            return originalJson(body);
+        };
+    }
+
     if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     next();
 });
@@ -1625,8 +1640,15 @@ if (process.env.MA_SERVE_CLIENT === 'true') {
 
 if (require.main === module) {
     if (!process.env.MONGO_URI || !process.env.JWT_SECRET || (process.env.NODE_ENV === 'production' && process.env.JWT_SECRET.length < 32)) throw new Error('Database and secure JWT configuration required');
-    mongoose.connect(process.env.MONGO_URI)
-        .then(() => {
+    const production = productionConfig();
+    mongoose.connect(process.env.MONGO_URI, production ? { dbName: production.database } : {})
+        .then(async () => {
+            if (production) {
+                if (mongoose.connection.db.databaseName !== production.database) throw new Error('Unexpected database');
+                // On a fresh beta database, create/verify collections and indexes before accepting transactions.
+                await Promise.all(Object.values(mongoose.models).map(model => model.init()));
+                console.log('Production database and model indexes ready');
+            }
             console.log("Connected to MongoDB");
 
             const port = Number(process.env.PORT || 5000);
