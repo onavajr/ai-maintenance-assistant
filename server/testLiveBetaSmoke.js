@@ -40,8 +40,8 @@ async function main() {
     assert.equal(mongoose.connection.db.databaseName,'maintenance_assistant_beta'); connected=true;
     fixtureStarted=true;
     await mongoose.connection.transaction(async session => {
-        await Company.create(ids.map((_id,i)=>({_id,name:'Synthetic release '+runId+' '+i})),{session});
-        await User.create([{name:'Smoke Admin A',email:email('admin-a'),role:'admin',passwordHash:await hashPassword(secretA),companyId:ids[0]},{name:'Smoke Admin B',email:email('admin-b'),role:'admin',passwordHash:await hashPassword(secretB),companyId:ids[1]}],{session});
+        await Company.create(ids.map((_id,i)=>({_id,name:'Synthetic release '+runId+' '+i})),{session,ordered:true});
+        await User.create([{name:'Smoke Admin A',email:email('admin-a'),role:'admin',passwordHash:await hashPassword(secretA),companyId:ids[0]},{name:'Smoke Admin B',email:email('admin-b'),role:'admin',passwordHash:await hashPassword(secretB),companyId:ids[1]}],{session,ordered:true});
     });
     await request('/api/auth/login',401,null,'POST',{email:email('admin-a'),password:'invalid synthetic password'});
     const a=await login('admin-a',secretA), b=await login('admin-b',secretB);
