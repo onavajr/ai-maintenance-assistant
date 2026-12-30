@@ -1,4 +1,5 @@
 import Assistant from './Assistant'
+import CompanyRegistration from './CompanyRegistration'
 import CompanyManagement from './CompanyManagement'
 import BillingManagement from './BillingManagement'
 
@@ -380,6 +381,36 @@ function App() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
 
+  const [registrationAvailable, setRegistrationAvailable] = useState(false)
+  const [verificationToken, setVerificationToken] = useState(() => {
+    const match = window.location.hash.match(/^#verify-registration=([a-f0-9]{64})$/)
+    return match ? match[1] : ''
+  })
+  const [registering, setRegistering] = useState(false)
+  const [registrationNotice, setRegistrationNotice] = useState('')
+
+  useEffect(() => {
+    // Do not store the verification secret or leave it in browser history.
+    if (window.location.hash.startsWith('#verify-registration=')) {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search)
+    }
+    const controller = new AbortController()
+    fetch('/api/auth/registration/status', { signal: controller.signal })
+      .then(response => response.ok ? response.json() : null)
+      .then(data => {
+        if (!controller.signal.aborted) setRegistrationAvailable(data?.available === true)
+      })
+      .catch(() => {})
+    return () => controller.abort()
+  }, [])
+
+  function backToLogin() {
+    setRegistering(false)
+    setVerificationToken('')
+    setError('')
+    setPassword('')
+  }
+
   // Global appearance preference
   const [theme, setTheme] = useState(() => {
     try {
@@ -511,6 +542,18 @@ function App() {
           Smarter Maintenance. Less Downtime.
         </p>
 
+        {(registering || verificationToken) ? (
+          <CompanyRegistration
+            verificationToken={verificationToken}
+            onBack={backToLogin}
+            onCreated={(message) => {
+              backToLogin()
+              setRegistrationNotice(message)
+            }}
+          />
+        ) : (
+          <>
+            {registrationNotice && <p className="registration-notice" role="status">{registrationNotice}</p>}
         <form onSubmit={handleLogin}>
           <h2>Employee Sign In</h2>
 
@@ -552,6 +595,16 @@ function App() {
             {loading ? 'Signing In...' : 'Sign In'}
           </button>
         </form>
+            {registrationAvailable && (
+              <button type="button" className="registration-link" disabled={loading} onClick={() => {
+                setRegistering(true)
+                setError('')
+                setPassword('')
+                setRegistrationNotice('')
+              }}>Register your company</button>
+            )}
+          </>
+        )}
 
         <p className="login-footer">
           Maintenance Assistant

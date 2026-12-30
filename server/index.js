@@ -29,6 +29,8 @@ const Supplier = require('./models/Supplier');
 const SupplierPart = require('./models/SupplierPart');
 const SupplierPriceHistory = require("./models/SupplierPriceHistory");
 const authRoutes = require("./routes/authRoutes");
+const createRegistrationRouter = require("./routes/registrationRoutes");
+const { prepareRegistration } = require("./services/registrationReadiness");
 const requireAuth = require("./middleware/requireAuth");
 const requireRole = require("./middleware/requireRole");
 const requireCompany = require("./middleware/requireCompany");
@@ -75,6 +77,7 @@ app.post('/api/chat', requireAuth, (req, res, next) => {
     });
 });
 app.use(express.json());
+app.use("/api/auth/registration", createRegistrationRouter());
 app.use("/api/auth", authRoutes);
 app.use("/api", requireAuth);
 app.use("/api/work-orders", workOrderRoutes);
@@ -1649,6 +1652,7 @@ if (require.main === module) {
                 await Promise.all(Object.values(mongoose.models).map(model => model.init()));
                 console.log('Production database and model indexes ready');
             }
+            await prepareRegistration();
             console.log("Connected to MongoDB");
 
             const port = Number(process.env.PORT || 5000);
